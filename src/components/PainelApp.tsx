@@ -14,6 +14,9 @@ import {
   STAGE_LABEL,
   STAGE_ORDER,
   STATUS_LABEL,
+  approvalCardBody,
+  approvalCardTitle,
+  isBlankField,
   missingField,
   type Approval,
   type PanelState,
@@ -902,7 +905,7 @@ function ApprovalCard({
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] text-[var(--muted)]">{channelLabel(approval.channel)}</span>
             <span className="text-xs text-[var(--faint)]">{approval.id}</span>
-            {missingField(approval.supplier) ? null : <span className="text-sm font-medium">{approval.supplier}</span>}
+            <span className="text-sm font-medium">{approvalCardTitle(approval)}</span>
           </div>
           <p className="mt-1 text-xs text-[var(--muted)]">Para {approval.recipient}</p>
         </button>
@@ -920,11 +923,13 @@ function ApprovalCard({
           {approval.deadline}
         </p>
       </div>
-      <p className="mt-3 text-sm leading-6">
-        <span className="text-[var(--muted)]">Motivo. </span>
-        {approval.reason}
-      </p>
-      {missingField(approval.refuseConsequence) ? null : (
+      {approvalCardBody(approval, approvalCardTitle(approval)) ? (
+        <p className="mt-3 text-sm leading-6">
+          <span className="text-[var(--muted)]">Motivo. </span>
+          {approvalCardBody(approval, approvalCardTitle(approval))}
+        </p>
+      ) : null}
+      {isBlankField(approval.refuseConsequence) ? null : (
         <p className="mt-1 text-sm leading-6">
           <span className="text-[var(--muted)]">Se recusar. </span>
           {approval.refuseConsequence}
@@ -1340,7 +1345,7 @@ function AlltrackView({
         <ul className="space-y-2">
           {approvalDeadlines.map((approval) => (
             <li key={approval.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm">
-              {approval.supplier} · {approval.id} · prazo {approval.deadline}
+              {approvalCardTitle(approval)} · {approval.id} · prazo {approval.deadline}
             </li>
           ))}
         </ul>
@@ -1431,7 +1436,7 @@ function DetailDrawer({
       .catch(() => setPreview(""));
   }, [quoteId, tab]);
 
-  const title = approval?.supplier ?? order?.pcNumber ?? quote?.supplier ?? target.id;
+  const title = approval ? approvalCardTitle(approval) : order?.pcNumber ?? quote?.supplier ?? target.id;
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -1484,8 +1489,10 @@ function DetailDrawer({
               ) : null}
               {approval ? (
                 <div className="space-y-2 text-sm leading-6">
-                  <p>{approval.reason}</p>
-                  {missingField(approval.refuseConsequence) ? null : (
+                  {approvalCardBody(approval, approvalCardTitle(approval)) ? (
+                    <p>{approvalCardBody(approval, approvalCardTitle(approval))}</p>
+                  ) : null}
+                  {isBlankField(approval.refuseConsequence) ? null : (
                     <p className="text-[var(--muted)]">Se recusar: {approval.refuseConsequence}</p>
                   )}
                   <p className="whitespace-pre-wrap">{approval.finalText ?? approval.draftText}</p>

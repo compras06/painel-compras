@@ -1,5 +1,5 @@
 import { isOlderThan48h } from "./format";
-import type { AlltrackItem, Approval, Doubt, HistoryEvent, PanelState, PurchaseOrder, Quote } from "./types";
+import { approvalCardTitle, type AlltrackItem, type Approval, type Doubt, type HistoryEvent, type PanelState, type PurchaseOrder, type Quote } from "./types";
 
 export type ActionTone = "rose" | "amber" | null;
 
@@ -104,7 +104,7 @@ export function deadlineItems(state: PanelState, now = new Date()): DeadlineItem
     items.push({
       id: `apr-${approval.id}`,
       kind: "aprovacao",
-      title: approval.supplier,
+      title: approvalCardTitle(approval),
       detail: `${approval.id} · prazo da aprovação`,
       dateLabel: approval.deadline,
       days: daysUntil(date, now),

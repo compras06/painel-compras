@@ -238,8 +238,33 @@ export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   emitido: "Emitido",
 };
 
-export function missingField(value: string | null | undefined): boolean {
+export function isBlankField(value: string | null | undefined): boolean {
   if (value == null) return true;
   const trimmed = value.trim().toLowerCase();
-  return trimmed === "" || trimmed === "não informado" || trimmed === "nao informado";
+  return trimmed === "" || trimmed === "não informado" || trimmed === "nao informado" || trimmed === "-";
+}
+
+export function missingField(value: string | null | undefined): boolean {
+  return isBlankField(value);
+}
+
+export function approvalCardTitle(approval: { id: string; supplier: string; reason: string }): string {
+  if (!isBlankField(approval.supplier)) return approval.supplier.trim();
+  const summary = approval.reason?.trim() ?? "";
+  if (isBlankField(summary)) return approval.id;
+  const head = summary.split(" — ")[0]?.trim();
+  return head || summary;
+}
+
+export function approvalCardBody(approval: { supplier: string; reason: string }, title: string): string | null {
+  const summary = approval.reason?.trim() ?? "";
+  if (isBlankField(summary)) return null;
+  if (!isBlankField(approval.supplier)) return summary;
+  if (summary === title) return null;
+  const prefix = `${title} — `;
+  if (summary.startsWith(prefix)) {
+    const rest = summary.slice(prefix.length).trim();
+    return rest || null;
+  }
+  return summary;
 }

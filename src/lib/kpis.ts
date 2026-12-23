@@ -1,6 +1,6 @@
 import { isOlderThan48h } from "./format";
 import { alltrackNeedsAction } from "./home";
-import type { HistoryEvent, PanelState, PurchaseOrder } from "./types";
+import { approvalCardTitle, type HistoryEvent, type PanelState, type PurchaseOrder } from "./types";
 
 export type DrillItem = {
   id: string;
@@ -243,7 +243,7 @@ function automationKpi(state: PanelState): KpiCard {
     })),
     ...pending.map((approval) => ({
       id: approval.id,
-      title: approval.supplier,
+      title: approvalCardTitle(approval),
       detail: "Precisou de aprovação",
       approvalId: approval.id,
     })),

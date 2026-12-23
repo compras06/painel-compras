@@ -17,7 +17,7 @@ import {
   type ActionTone,
   type UrgentItem,
 } from "@/lib/home";
-import type { PanelState } from "@/lib/types";
+import { approvalCardBody, approvalCardTitle, type PanelState } from "@/lib/types";
 
 export type HomeTarget =
   | { kind: "precisa" }
@@ -305,18 +305,20 @@ function UrgentCard({
 }) {
   if (item.kind === "approval") {
     const approval = item.approval;
+    const title = approvalCardTitle(approval);
+    const body = approvalCardBody(approval, title);
     return (
       <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <p className="text-sm font-medium">{approval.supplier}</p>
+            <p className="text-sm font-medium">{title}</p>
             <p className="mt-1 text-xs text-[var(--muted)]">
               {channelLabel(approval.channel)} · {approval.id} · prazo {approval.deadline}
             </p>
           </div>
           {approval.amountCents ? <span className="text-sm">{formatBRL(approval.amountCents)}</span> : null}
         </div>
-        <p className="mt-2 text-sm leading-6 text-zinc-300">{approval.reason}</p>
+        {body ? <p className="mt-2 text-sm leading-6 text-zinc-300">{body}</p> : null}
         <div className="mt-3 flex flex-wrap gap-2">
           {canWrite ? (
             <button
