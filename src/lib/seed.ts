@@ -20,6 +20,61 @@ export async function ensureSeed(scope: Scope, query: Query = sql): Promise<void
     throw error;
   });
   await seeding.painelSeed[scope];
+  await enrichDemo(scope, query);
+}
+
+async function enrichDemo(scope: Scope, query: Query): Promise<void> {
+  const sync = await query<{ source: string }>("select source from sync_meta where scope = $1", [scope]);
+  if (sync[0] && sync[0].source !== "demonstracao") return;
+  const id = (value: string) => `${scope}:${value}`;
+  const budgets: Array<[string, string, number]> = [
+    ["Linha de solda robótica", "CC-4102", 6200000],
+    ["Célula de paletização", "CC-4118", 1200000],
+    ["Retrofit painel CLP", "CC-4090", 900000],
+    ["Dispositivo de solda MIG", "CC-5120", 2100000],
+    ["Adequação NR-12 prensa", "CC-5188", 1500000],
+    ["Retrofit prensa 400 t", "CC-2281", 7000000],
+    ["Manutenção ponte rolante", "CC-2304", 500000],
+    ["Proteção de máquina", "CC-2310", 1800000],
+    ["Kit usinagem CNC", "CC-3340", 1400000],
+    ["Reposição de insertos", "CC-3308", 800000],
+    ["Troca de bomba de processo", "CC-7044", 9000000],
+    ["Parada de compressor", "CC-7012", 600000],
+  ];
+  for (const [project, costCenter, target] of budgets) {
+    await query(
+      `insert into project_budgets (id, scope, project, cost_center, target_cents)
+       values ($1,$2,$3,$4,$5) on conflict (id) do nothing`,
+      [id(`BUD-${costCenter}`), scope, project, costCenter, target],
+    );
+  }
+  const tracks: Array<[string, string, string | null, number | null, number | null, string | null, string | null, string | null, string | null, string | null, boolean]> = [
+    ["AT-510", "Conjunto servo", "CC-4102", 5200000, 4876000, "2026-12-10T12:00:00.000Z", "2026-12-28T00:00:00.000Z", null, "2026-12-18T12:00:00.000Z", null, false],
+    ["AT-511", "Conjunto ponte", "CC-2304", 500000, 428000, "2026-12-16T12:00:00.000Z", "2026-12-24T00:00:00.000Z", "2026-12-23T12:00:00.000Z", "2026-12-22T16:40:00.000Z", null, false],
+    ["AT-512", "Conjunto NR-12", "CC-5188", 1500000, null, "2026-12-12T12:00:00.000Z", null, null, null, null, false],
+    ["AT-513", "Conjunto compressor", "CC-7012", 600000, 312000, "2026-12-08T12:00:00.000Z", "2026-12-20T00:00:00.000Z", null, null, "divergente", false],
+    ["AT-514", "Conjunto CNC", "CC-3340", 1400000, 1568000, "2026-12-15T12:00:00.000Z", "2026-12-27T00:00:00.000Z", null, null, null, false],
+  ];
+  for (const row of tracks) {
+    await query(
+      `update alltrack_items
+       set assembly = $1, cost_center = $2, target_cents = $3, purchased_cents = $4, released_at = $5,
+           promised_at = $6, delivered_at = $7, pc_issued_at = $8, invoice_status = $9, closed = $10
+       where scope = $11 and id = $12 and (target_cents is null or assembly = 'Sem conjunto' or delivered_at is null)`,
+      [row[1], row[2], row[3], row[4], row[5], row[6], row[7], row[8], row[9], row[10], scope, id(row[0])],
+    );
+  }
+  await query(
+    `update quotes set target_cents = coalesce(target_cents, total_cents + 250000), released_at = coalesce(released_at, updated_at)
+     where scope = $1 and total_cents > 0`,
+    [scope],
+  );
+  await query(
+    `update orders set issued_at = coalesce(issued_at, case when status = 'emitido' then updated_at else null end),
+       released_at = coalesce(released_at, updated_at)
+     where scope = $1`,
+    [scope],
+  );
 }
 
 async function seedIfEmpty(scope: Scope, query: Query): Promise<void> {

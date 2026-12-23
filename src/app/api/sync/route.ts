@@ -1,14 +1,14 @@
-import { requireViewer } from "@/lib/auth";
+import { requireSyncAccess } from "@/lib/auth";
 import { asRecord, badRequest, json, readJson } from "@/lib/http";
 import { applySync } from "@/lib/panel";
 
 export async function POST(request: Request) {
-  const viewer = await requireViewer(request);
+  const viewer = await requireSyncAccess(request);
   if (viewer instanceof Response) return viewer;
 
   let body: unknown;
   try {
-    body = await readJson(request, 1_000_000);
+    body = await readJson(request, 4_000_000);
   } catch (error) {
     const message = error instanceof Error && error.message === "payload_too_large" ? "Snapshot grande demais." : "JSON inválido.";
     return badRequest(message);

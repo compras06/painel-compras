@@ -1,9 +1,9 @@
-import { requireViewer } from "@/lib/auth";
+import { requirePendingAccess } from "@/lib/auth";
 import { json } from "@/lib/http";
 import { listPending } from "@/lib/panel";
 
 export async function GET(request: Request) {
-  const viewer = await requireViewer(request);
+  const viewer = await requirePendingAccess(request);
   if (viewer instanceof Response) return viewer;
   try {
     const actions = await listPending(viewer.scope);

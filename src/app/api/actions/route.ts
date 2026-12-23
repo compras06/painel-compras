@@ -1,4 +1,4 @@
-import { requireViewer } from "@/lib/auth";
+import { requireOwner } from "@/lib/auth";
 import { asRecord, asString, badRequest, json, readJson } from "@/lib/http";
 import { applyAction, loadState, type ActionInput } from "@/lib/panel";
 import { takeActionSlot } from "@/lib/rate-limit";
@@ -7,7 +7,7 @@ const TYPES = new Set(["approve", "refuse", "save_edit", "generate_csv", "resolv
 const ENTITIES = new Set(["approval", "quote", "order", "doubt"]);
 
 export async function POST(request: Request) {
-  const viewer = await requireViewer(request);
+  const viewer = await requireOwner(request);
   if (viewer instanceof Response) return viewer;
   if (!takeActionSlot(viewer.sub)) {
     return json({ error: "Muitas ações em pouco tempo. Aguarde um instante e tente de novo." }, 429);
@@ -44,7 +44,7 @@ export async function POST(request: Request) {
 
   try {
     await applyAction(viewer.scope, { name: viewer.name, sub: viewer.sub }, input);
-    const state = await loadState(viewer.scope, { name: viewer.name, simulated: viewer.simulated });
+    const state = await loadState(viewer.scope, { name: viewer.name, simulated: viewer.simulated, canWrite: viewer.canWrite });
     return json(state);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Não foi possível registrar a ação.";

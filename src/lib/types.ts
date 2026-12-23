@@ -54,6 +54,8 @@ export type Quote = {
   doubtSince: string | null;
   doubtText: string | null;
   budgetSummary: string;
+  targetCents: number | null;
+  releasedAt: string | null;
   updatedAt: string;
   items: QuoteItem[];
   comparisons: QuoteComparison[];
@@ -93,6 +95,8 @@ export type PurchaseOrder = {
   status: OrderStatus;
   blockReason: string | null;
   nextAction: string;
+  issuedAt: string | null;
+  releasedAt: string | null;
   updatedAt: string;
 };
 
@@ -102,10 +106,26 @@ export type AlltrackItem = {
   description: string;
   company: string;
   project: string;
+  assembly: string;
+  costCenter: string | null;
   supplier: string;
   status: string;
   note: string;
+  targetCents: number | null;
+  purchasedCents: number | null;
+  releasedAt: string | null;
+  promisedAt: string | null;
+  deliveredAt: string | null;
+  pcIssuedAt: string | null;
+  invoiceStatus: string | null;
+  closed: boolean;
   updatedAt: string;
+};
+
+export type ProjectBudget = {
+  project: string;
+  costCenter: string;
+  targetCents: number;
 };
 
 export type Doubt = {
@@ -158,7 +178,7 @@ export type Counters = {
 };
 
 export type PanelState = {
-  viewer: { name: string; simulated: boolean };
+  viewer: { name: string; simulated: boolean; canWrite: boolean };
   sampleData: boolean;
   sync: SyncMeta;
   counters: Counters;
@@ -169,6 +189,8 @@ export type PanelState = {
   alltrack: AlltrackItem[];
   doubts: Doubt[];
   history: HistoryEvent[];
+  budgets: ProjectBudget[];
+  integrations: { alltrackConfigured: boolean };
 };
 
 export const STAGE_LABEL: Record<QuoteStage, string> = {

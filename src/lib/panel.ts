@@ -15,6 +15,7 @@ import type {
   OrderStatus,
   PanelState,
   PendingAction,
+  ProjectBudget,
   PurchaseOrder,
   Quote,
   QuoteComparison,
@@ -23,6 +24,7 @@ import type {
   Scope,
   SyncMeta,
 } from "./types";
+import { alltrackConfigured, type AlltrackRemoteItem } from "./alltrack-api";
 
 type Actor = { name: string; sub: string };
 
@@ -40,7 +42,10 @@ function bool(value: unknown): boolean {
   return value === true || value === "t" || value === "true";
 }
 
-export async function loadState(scope: Scope, viewer: { name: string; simulated: boolean }): Promise<PanelState> {
+export async function loadState(
+  scope: Scope,
+  viewer: { name: string; simulated: boolean; canWrite?: boolean },
+): Promise<PanelState> {
   await ensureSeed(scope);
   const [
     companies,
@@ -53,6 +58,7 @@ export async function loadState(scope: Scope, viewer: { name: string; simulated:
     doubts,
     history,
     syncRows,
+    budgets,
   ] = await Promise.all([
     sql<Record<string, unknown>>("select * from companies where scope = $1 order by sort_order", [scope]),
     sql<Record<string, unknown>>("select * from quotes where scope = $1 order by id", [scope]),
@@ -64,6 +70,7 @@ export async function loadState(scope: Scope, viewer: { name: string; simulated:
     sql<Record<string, unknown>>("select * from doubts where scope = $1 order by opened_at", [scope]),
     sql<Record<string, unknown>>("select * from history_events where scope = $1 order by created_at desc limit 200", [scope]),
     sql<Record<string, unknown>>("select * from sync_meta where scope = $1", [scope]),
+    sql<Record<string, unknown>>("select * from project_budgets where scope = $1 order by project", [scope]),
   ]);
 
   const mappedQuotes = mapQuotes(scope, quotes, items, comparisons);
@@ -73,7 +80,7 @@ export async function loadState(scope: Scope, viewer: { name: string; simulated:
   const sync = mapSync(syncRows[0]);
 
   return {
-    viewer,
+    viewer: { name: viewer.name, simulated: viewer.simulated, canWrite: Boolean(viewer.canWrite) },
     sampleData: sync.source === "demonstracao",
     sync,
     counters: countActions(mappedApprovals, mappedQuotes, mappedOrders, mappedDoubts),
@@ -84,6 +91,8 @@ export async function loadState(scope: Scope, viewer: { name: string; simulated:
     alltrack: alltrack.map((row) => mapAlltrack(scope, row)),
     doubts: mappedDoubts,
     history: history.map((row) => mapHistory(scope, row)),
+    budgets: budgets.map(mapBudget),
+    integrations: { alltrackConfigured: alltrackConfigured() },
   };
 }
 
@@ -312,10 +321,10 @@ export async function buildCsv(scope: Scope, quoteId: string, kind: "pc" | "cada
 
 export async function applySync(scope: Scope, actor: Actor, snapshot: Record<string, unknown>): Promise<PanelState> {
   const source = typeof snapshot.source === "string" && snapshot.source.trim() ? snapshot.source.trim().slice(0, 80) : "bia";
-  const quotes = asArray(snapshot.quotes, 400);
-  const approvals = asArray(snapshot.approvals, 400);
-  const orders = asArray(snapshot.orders, 400);
-  const alltrack = asArray(snapshot.alltrack, 400);
+  const quotes = asArray(snapshot.quotes, 4000);
+  const approvals = asArray(snapshot.approvals, 4000);
+  const orders = asArray(snapshot.orders, 4000);
+  const alltrack = asArray(snapshot.alltrack, 8000);
   if (!quotes || !approvals || !orders) {
     throw new Error("O snapshot precisa trazer quotes, approvals e orders.");
   }
@@ -331,6 +340,26 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
     await query("delete from orders where scope = $1", [scope]);
     await query("delete from alltrack_items where scope = $1", [scope]);
     await query("delete from doubts where scope = $1", [scope]);
+    await query("delete from project_budgets where scope = $1", [scope]);
+    await query("delete from kpi_snapshots where scope = $1", [scope]);
+    if (source !== "demonstracao") {
+      await query("delete from history_events where scope = $1", [scope]);
+      await query("delete from pending_actions where scope = $1 and status = 'pending'", [scope]);
+    }
+
+    const incomingCompanies = asArray(snapshot.companies, 50) ?? [];
+    for (const raw of incomingCompanies) {
+      const row = asObj(raw);
+      if (!row) continue;
+      const companyId = text(row.id, 40);
+      const name = text(row.name, 80);
+      if (!companyId || !name) continue;
+      await query(
+        `insert into companies (id, scope, name, sort_order) values ($1,$2,$3,$4)
+         on conflict (id) do update set name = excluded.name`,
+        [internalId(scope, companyId), scope, name, Math.round(Number(row.sortOrder ?? 99))],
+      );
+    }
 
     const companies = await query<{ id: string }>("select id from companies where scope = $1", [scope]);
     const companyIds = new Set(companies.map((row) => publicIdRequired(scope, row.id)));
@@ -344,8 +373,8 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
       await query(
         `insert into quotes (
           id, scope, company_id, stage, supplier, project, cost_center, item_summary, total_cents,
-          next_action, ready_for_pc, doubt_open, doubt_since, doubt_text, budget_summary, updated_at
-        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+          next_action, ready_for_pc, doubt_open, doubt_since, doubt_text, budget_summary, target_cents, released_at, updated_at
+        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
         [
           internalId(scope, quoteId),
           scope,
@@ -362,6 +391,8 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
           text(row.doubtSince, 40),
           text(row.doubtText, 500),
           text(row.budgetSummary, 1000) ?? "",
+          moneyCents(row.targetCents ?? row.target_cents),
+          text(row.releasedAt, 40) ?? text(row.released_at, 40),
           now,
         ],
       );
@@ -463,8 +494,8 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
       await query(
         `insert into orders (
           id, scope, quote_id, pc_number, company_id, supplier, project, cost_center, item_summary,
-          total_cents, status, block_reason, next_action, updated_at
-        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+          total_cents, status, block_reason, next_action, issued_at, released_at, updated_at
+        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
         [
           internalId(scope, orderId),
           scope,
@@ -479,6 +510,8 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
           status,
           text(row.blockReason, 400),
           text(row.nextAction, 240) ?? "Revisar pedido",
+          text(row.issuedAt, 40) ?? text(row.issued_at, 40),
+          text(row.releasedAt, 40) ?? text(row.released_at, 40),
           now,
         ],
       );
@@ -487,24 +520,14 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
     for (const raw of alltrack ?? []) {
       const row = asObj(raw);
       if (!row) continue;
-      const itemId = text(row.id, 40);
+      const itemId = text(String(row.id ?? row.code ?? ""), 80);
       if (!itemId) continue;
       await query(
         `insert into alltrack_items (
-          id, scope, code, description, company, project, supplier, status, note, updated_at
-        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-        [
-          internalId(scope, itemId),
-          scope,
-          text(row.code, 40) ?? itemId,
-          text(row.description, 240) ?? "não informado",
-          text(row.company, 80) ?? "não informado",
-          text(row.project, 160) ?? "não informado",
-          text(row.supplier, 160) ?? "não informado",
-          text(row.status, 80) ?? "não informado",
-          text(row.note, 500) ?? "",
-          now,
-        ],
+          id, scope, code, description, company, project, assembly, cost_center, supplier, status, note,
+          target_cents, purchased_cents, released_at, promised_at, delivered_at, pc_issued_at, invoice_status, closed, updated_at
+        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+        alltrackValues(scope, itemId, row, now),
       );
     }
 
@@ -532,6 +555,47 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
           row.status === "resolvida" ? "resolvida" : "aberta",
         ],
       );
+    }
+
+    const budgets = asArray(snapshot.budgets, 400) ?? asArray(asObj(snapshot.kpis)?.budgets, 400) ?? [];
+    for (const raw of budgets) {
+      const row = asObj(raw);
+      if (!row) continue;
+      const project = text(row.project, 160);
+      const costCenter = text(row.costCenter, 40) ?? text(row.cost_center, 40) ?? "";
+      const target = moneyCents(row.targetCents ?? row.target_cents);
+      if (!project || target == null) continue;
+      await query(
+        `insert into project_budgets (id, scope, project, cost_center, target_cents) values ($1,$2,$3,$4,$5)`,
+        [internalId(scope, `BUD-${costCenter || project}`.slice(0, 80)), scope, project, costCenter, target],
+      );
+    }
+
+    if (snapshot.kpis && typeof snapshot.kpis === "object") {
+      await query(
+        `insert into kpi_snapshots (scope, payload, updated_at) values ($1,$2,$3)
+         on conflict (scope) do update set payload = excluded.payload, updated_at = excluded.updated_at`,
+        [scope, JSON.stringify(snapshot.kpis), now],
+      );
+    }
+
+    const history = asArray(snapshot.history, 400) ?? [];
+    for (const raw of history) {
+      const row = asObj(raw);
+      if (!row) continue;
+      const historyId = text(row.id, 60) ?? `HIS-${randomUUID()}`;
+      await insertHistory(
+        query,
+        scope,
+        { name: text(row.actorName, 120) ?? actor.name, sub: text(row.actorSub, 80) ?? actor.sub },
+        text(row.entityType, 40) ?? "painel",
+        text(row.entityId, 80) ?? "painel",
+        text(row.action, 40) ?? "sync",
+        text(row.detail, 500) ?? "Evento sincronizado.",
+        text(row.finalText, 4000),
+        text(row.createdAt, 40) ?? now,
+      );
+      void historyId;
     }
 
     await query(
@@ -624,6 +688,8 @@ function mapQuotes(
       doubtSince: iso(row.doubt_since),
       doubtText: row.doubt_text ? String(row.doubt_text) : null,
       budgetSummary: String(row.budget_summary ?? ""),
+      targetCents: row.target_cents == null ? null : num(row.target_cents),
+      releasedAt: iso(row.released_at),
       updatedAt: iso(row.updated_at) ?? "",
       items: items.filter((item) => String(item.quote_id) === id).map((item) => mapItem(scope, item)),
       comparisons: comparisons.filter((item) => String(item.quote_id) === id).map((item) => mapComparison(scope, item)),
@@ -697,6 +763,8 @@ function mapOrder(scope: Scope, row: Record<string, unknown>): PurchaseOrder {
     status: String(row.status) as OrderStatus,
     blockReason: row.block_reason ? String(row.block_reason) : null,
     nextAction: String(row.next_action),
+    issuedAt: iso(row.issued_at),
+    releasedAt: iso(row.released_at),
     updatedAt: iso(row.updated_at) ?? "",
   };
 }
@@ -708,10 +776,28 @@ function mapAlltrack(scope: Scope, row: Record<string, unknown>): AlltrackItem {
     description: String(row.description),
     company: String(row.company),
     project: String(row.project),
+    assembly: row.assembly ? String(row.assembly) : "Sem conjunto",
+    costCenter: row.cost_center ? String(row.cost_center) : null,
     supplier: String(row.supplier),
     status: String(row.status),
     note: String(row.note),
+    targetCents: row.target_cents == null ? null : num(row.target_cents),
+    purchasedCents: row.purchased_cents == null ? null : num(row.purchased_cents),
+    releasedAt: iso(row.released_at),
+    promisedAt: iso(row.promised_at),
+    deliveredAt: iso(row.delivered_at),
+    pcIssuedAt: iso(row.pc_issued_at),
+    invoiceStatus: row.invoice_status ? String(row.invoice_status) : null,
+    closed: bool(row.closed),
     updatedAt: iso(row.updated_at) ?? "",
+  };
+}
+
+function mapBudget(row: Record<string, unknown>): ProjectBudget {
+  return {
+    project: String(row.project),
+    costCenter: String(row.cost_center),
+    targetCents: num(row.target_cents),
   };
 }
 
@@ -762,6 +848,69 @@ function safeJson(value: string): unknown {
   } catch {
     return value;
   }
+}
+
+export async function replaceAlltrackItems(scope: Scope, actor: Actor, items: AlltrackRemoteItem[]): Promise<PanelState> {
+  await ensureSeed(scope);
+  const now = new Date().toISOString();
+  await withTransaction(async (query) => {
+    await query("delete from alltrack_items where scope = $1", [scope]);
+    for (const item of items) {
+      const itemId = text(String(item.id ?? item.item_id ?? item.code ?? ""), 80);
+      if (!itemId) continue;
+      await query(
+        `insert into alltrack_items (
+          id, scope, code, description, company, project, assembly, cost_center, supplier, status, note,
+          target_cents, purchased_cents, released_at, promised_at, delivered_at, pc_issued_at, invoice_status, closed, updated_at
+        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+        alltrackValues(scope, itemId, item, now),
+      );
+    }
+    await insertHistory(
+      query,
+      scope,
+      actor,
+      "alltrack",
+      "painel",
+      "alltrack_atualizado",
+      `${items.length} itens lidos do Alltrack.`,
+      null,
+      now,
+    );
+  });
+  return loadState(scope, { name: actor.name, simulated: false, canWrite: true });
+}
+
+function alltrackValues(scope: Scope, itemId: string, row: Record<string, unknown>, now: string): unknown[] {
+  return [
+    internalId(scope, itemId),
+    scope,
+    text(row.code, 40) ?? text(row.codigo, 40) ?? itemId,
+    text(row.description, 240) ?? text(row.descricao, 240) ?? text(row.item, 240) ?? "não informado",
+    text(row.company, 80) ?? text(row.empresa, 80) ?? "não informado",
+    text(row.project, 160) ?? text(row.projeto, 160) ?? "não informado",
+    text(row.assembly, 160) ?? text(row.conjunto, 160) ?? "Sem conjunto",
+    text(row.costCenter, 40) ?? text(row.cost_center, 40) ?? text(row.cc, 40),
+    text(row.supplier, 160) ?? text(row.fornecedor, 160) ?? "não informado",
+    text(row.status, 80) ?? "não informado",
+    text(row.note, 500) ?? text(row.nota, 500) ?? text(row.observacao, 500) ?? "",
+    moneyCents(row.targetCents ?? row.target_cents ?? row.target ?? row.valor_target ?? row.cbd),
+    moneyCents(row.purchasedCents ?? row.purchased_cents ?? row.comprado ?? row.valor_comprado ?? row.valor),
+    text(row.releasedAt, 40) ?? text(row.released_at, 40) ?? text(row.liberado_em, 40),
+    text(row.promisedAt, 40) ?? text(row.promised_at, 40) ?? text(row.prazo, 40),
+    text(row.deliveredAt, 40) ?? text(row.delivered_at, 40) ?? text(row.entregue_em, 40),
+    text(row.pcIssuedAt, 40) ?? text(row.pc_issued_at, 40) ?? text(row.pc_emitido_em, 40),
+    text(row.invoiceStatus, 80) ?? text(row.invoice_status, 80) ?? text(row.nf_status, 80),
+    Boolean(row.closed ?? row.fechado ?? row.concluido),
+    now,
+  ];
+}
+
+function moneyCents(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return null;
+  return Math.round(amount);
 }
 
 function asArray(value: unknown, max: number): unknown[] | null {

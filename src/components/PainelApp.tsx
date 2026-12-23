@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BudgetImpactCard } from "@/components/BudgetImpact";
 import { HomeView, type DrawerTarget, type HomeTarget } from "@/components/HomeView";
+import { IndicadoresView } from "@/components/IndicadoresView";
 import { channelLabel, formatBRL, formatDateTime, hoursOpen, isOlderThan48h } from "@/lib/format";
 import { alltrackNeedsAction, datesInText, isWithinDays, parseBrDate } from "@/lib/home";
 import { matchesQuery, searchPanel, type SearchHit } from "@/lib/search";
@@ -17,13 +19,14 @@ import {
   type Quote,
 } from "@/lib/types";
 
-type Section = "inicio" | "decidir" | "aprovacoes" | "cotacoes" | "pedidos" | "alltrack" | "historico";
+type Section = "inicio" | "indicadores" | "decidir" | "aprovacoes" | "cotacoes" | "pedidos" | "alltrack" | "historico";
 type QuoteView = "cards" | "tabela";
 type DrawerTab = "resumo" | "comparativo" | "arquivos" | "historico";
 type ListFilter = "precisa" | "pendentes" | "prontas" | "pendentes_pc" | "prazos" | "acao" | null;
 
 const NAV: { id: Section; label: string; short: string }[] = [
   { id: "inicio", label: "Início", short: "Início" },
+  { id: "indicadores", label: "Indicadores", short: "KPIs" },
   { id: "decidir", label: "Para decidir", short: "Decidir" },
   { id: "aprovacoes", label: "Aprovações", short: "Aprov." },
   { id: "cotacoes", label: "Cotações", short: "Cot." },
@@ -38,6 +41,8 @@ export function PainelApp() {
   const [section, setSection] = useState<Section>("inicio");
   const [listFilter, setListFilter] = useState<ListFilter>(null);
   const [companyFilter, setCompanyFilter] = useState<string | null>(null);
+  const [projectFilter, setProjectFilter] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [quoteView, setQuoteView] = useState<QuoteView>("cards");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -184,7 +189,44 @@ export function PainelApp() {
     setSection(next);
     setListFilter(null);
     setCompanyFilter(null);
+    setProjectFilter(null);
     setMenuOpen(false);
+  }
+
+  async function refreshAlltrack() {
+    setBusyId("alltrack");
+    try {
+      const response = await fetch("/api/alltrack/refresh", { method: "POST" });
+      const data = (await response.json()) as PanelState & { error?: string };
+      if (!response.ok) throw new Error(data.error || "Não foi possível atualizar o Alltrack.");
+      setState(data);
+      setNotice("Alltrack atualizado.");
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Falha ao atualizar o Alltrack.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function importSnapshot(file: File) {
+    setBusyId("sync");
+    try {
+      const text = await file.text();
+      const payload = JSON.parse(text) as unknown;
+      const response = await fetch("/api/sync", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = (await response.json()) as PanelState & { error?: string };
+      if (!response.ok) throw new Error(data.error || "Não foi possível importar o snapshot.");
+      setState(data);
+      setNotice("Snapshot importado.");
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Falha ao importar o JSON.");
+    } finally {
+      setBusyId(null);
+    }
   }
 
   function openHomeTarget(target: HomeTarget) {
@@ -372,6 +414,37 @@ export function PainelApp() {
                 </div>
               ) : null}
             </div>
+            {state.viewer.canWrite ? (
+              <>
+                <button
+                  type="button"
+                  className="hidden rounded-lg border border-[var(--border)] px-2.5 py-2 text-xs sm:inline"
+                  disabled={busyId === "alltrack"}
+                  onClick={() => refreshAlltrack()}
+                >
+                  Atualizar Alltrack
+                </button>
+                <button
+                  type="button"
+                  className="hidden rounded-lg border border-[var(--border)] px-2.5 py-2 text-xs md:inline"
+                  disabled={busyId === "sync"}
+                  onClick={() => fileRef.current?.click()}
+                >
+                  Importar snapshot JSON
+                </button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (file) void importSnapshot(file);
+                  }}
+                />
+              </>
+            ) : null}
             <div className="relative">
               <button
                 type="button"
@@ -424,6 +497,18 @@ export function PainelApp() {
               onAction={runAction}
             />
           ) : null}
+          {section === "indicadores" ? (
+            <IndicadoresView
+              state={state}
+              onOpen={openDrawer}
+              onFilterProject={(project) => {
+                setSection("cotacoes");
+                setProjectFilter(project);
+                setListFilter(null);
+                setCompanyFilter(null);
+              }}
+            />
+          ) : null}
           {section === "decidir" ? (
             <DecideView
               state={state}
@@ -463,9 +548,11 @@ export function PainelApp() {
               companyName={companyName}
               readyOnly={listFilter === "prontas"}
               companyId={companyFilter}
+              project={projectFilter}
               onClearFilter={() => {
                 setListFilter(null);
                 setCompanyFilter(null);
+                setProjectFilter(null);
               }}
             />
           ) : null}
@@ -485,14 +572,21 @@ export function PainelApp() {
               query={query}
               actionOnly={listFilter === "acao"}
               deadlinesOnly={listFilter === "prazos"}
-              onClearFilter={() => setListFilter(null)}
+              project={projectFilter}
+              busy={busyId === "alltrack"}
+              onRefresh={() => refreshAlltrack()}
+              onImport={() => fileRef.current?.click()}
+              onClearFilter={() => {
+                setListFilter(null);
+                setProjectFilter(null);
+              }}
             />
           ) : null}
           {section === "historico" ? <HistoryView state={state} query={query} /> : null}
         </main>
 
         <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border)] bg-[var(--sidebar)] px-1 py-1 lg:hidden">
-          <div className="grid grid-cols-7 gap-0.5">
+          <div className="grid grid-cols-4 gap-0.5">
             {NAV.map((item) => {
               const active = section === item.id;
               return (
@@ -832,6 +926,7 @@ function QuotesView({
   companyName,
   readyOnly,
   companyId,
+  project,
   onClearFilter,
 }: {
   state: PanelState;
@@ -843,19 +938,23 @@ function QuotesView({
   companyName: (id: string | null) => string;
   readyOnly: boolean;
   companyId: string | null;
+  project: string | null;
   onClearFilter: () => void;
 }) {
   const quotes = state.quotes.filter(
     (quote) =>
       (!readyOnly || quote.readyForPc) &&
       (!companyId || quote.companyId === companyId) &&
+      (!project || quote.project === project) &&
       matchesQuery(`${quote.id} ${quote.supplier} ${quote.project} ${quote.costCenter} ${quote.itemSummary} ${quote.items.map((item) => item.description).join(" ")}`, query),
   );
   const filterLabel = readyOnly
     ? "Mostrando só cotações prontas para PC."
     : companyId
       ? `Mostrando cotações de ${companyName(companyId)}.`
-      : null;
+      : project
+        ? `Mostrando cotações do projeto ${project}.`
+        : null;
 
   return (
     <div className="space-y-4">
@@ -1058,16 +1157,25 @@ function AlltrackView({
   query,
   actionOnly,
   deadlinesOnly,
+  project,
+  busy,
+  onRefresh,
+  onImport,
   onClearFilter,
 }: {
   state: PanelState;
   query: string;
   actionOnly: boolean;
   deadlinesOnly: boolean;
+  project: string | null;
+  busy: boolean;
+  onRefresh: () => void;
+  onImport: () => void;
   onClearFilter: () => void;
 }) {
   const items = state.alltrack.filter((item) => {
     if (actionOnly && !alltrackNeedsAction(item)) return false;
+    if (project && item.project !== project) return false;
     if (deadlinesOnly) {
       const dates = datesInText(`${item.note} ${item.status}`);
       if (!dates.some((date) => isWithinDays(date, 7))) return false;
@@ -1084,8 +1192,28 @@ function AlltrackView({
   return (
     <div className="space-y-3">
       <SectionTitle title="Alltrack" detail="Acompanhamento das compras em andamento." />
+      {!state.integrations.alltrackConfigured ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm">
+          <span className="text-[var(--muted)]">Alltrack ainda sem token. Os itens atuais continuam visíveis.</span>
+          {state.viewer.canWrite ? (
+            <button type="button" className="text-[var(--blue)]" disabled={busy} onClick={onRefresh}>
+              Atualizar Alltrack
+            </button>
+          ) : null}
+        </div>
+      ) : state.viewer.canWrite ? (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm" disabled={busy} onClick={onRefresh}>
+            Atualizar Alltrack
+          </button>
+          <button type="button" className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm" onClick={onImport}>
+            Importar snapshot JSON
+          </button>
+        </div>
+      ) : null}
       {actionOnly ? <FilterBanner label="Mostrando itens sem fornecedor ou sem ação." onClear={onClearFilter} /> : null}
       {deadlinesOnly ? <FilterBanner label="Mostrando prazos e entregas dos próximos 7 dias." onClear={onClearFilter} /> : null}
+      {project ? <FilterBanner label={`Mostrando itens do projeto ${project}.`} onClear={onClearFilter} /> : null}
       {deadlinesOnly && approvalDeadlines.length > 0 ? (
         <ul className="space-y-2">
           {approvalDeadlines.map((approval) => (
@@ -1222,6 +1350,16 @@ function DetailDrawer({
         <div className="panel-scroll flex-1 overflow-auto p-4">
           {tab === "resumo" ? (
             <div className="space-y-4">
+              {approval || quote ? (
+                <BudgetImpactCard
+                  state={state}
+                  project={approval?.project ?? quote?.project ?? null}
+                  costCenter={approval?.costCenter ?? quote?.costCenter ?? null}
+                  thisPurchaseCents={approval?.amountCents ?? quote?.totalCents ?? 0}
+                  quoteId={quote?.id}
+                  approvalId={approval?.id}
+                />
+              ) : null}
               {approval ? (
                 <div className="space-y-2 text-sm leading-6">
                   <p>{approval.reason}</p>
