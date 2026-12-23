@@ -1,25 +1,33 @@
 import { timingSafeEqual } from "node:crypto";
-import { requireIdentity, requireTeamRole, type VerifiedIdentity } from "../../cursor/identity";
+import { cookieFromRequest, readSession } from "./session";
 import type { Scope } from "./types";
+import { ensureAdminUser, findUserById, type UserRole } from "./users";
 
 export type Viewer = {
   name: string;
+  email: string;
   sub: string;
+  role: UserRole;
   simulated: boolean;
   scope: Scope;
   canWrite: boolean;
 };
 
 export async function requireViewer(request: Request): Promise<Viewer | Response> {
-  const identity = await requireIdentity(request);
-  if (identity instanceof Response) return identity;
-
-  if (identity.appVisibility === "team") {
-    const allowed = requireTeamRole(identity, ["admin", "member", "service"]);
-    if (allowed instanceof Response) return allowed;
-  }
-
-  return viewerFromIdentity(identity);
+  await ensureAdminUser();
+  const session = readSession(cookieFromRequest(request));
+  if (!session) return unauthorized();
+  const user = await findUserById(session.uid);
+  if (!user || !user.active) return unauthorized();
+  return {
+    name: user.name,
+    email: user.email,
+    sub: user.id,
+    role: user.role,
+    simulated: false,
+    scope: "production",
+    canWrite: user.role === "admin",
+  };
 }
 
 export async function requireOwner(request: Request): Promise<Viewer | Response> {
@@ -27,7 +35,7 @@ export async function requireOwner(request: Request): Promise<Viewer | Response>
   if (viewer instanceof Response) return viewer;
   if (!viewer.canWrite) {
     return Response.json(
-      { error: "Só o dono do app pode gravar decisões e atualizar os dados." },
+      { error: "Seu perfil é somente visualização." },
       { status: 403, headers: { "cache-control": "private, no-store" } },
     );
   }
@@ -38,7 +46,9 @@ export async function requireSyncAccess(request: Request): Promise<Viewer | Resp
   if (syncTokenMatches(request)) {
     return {
       name: "Bia",
+      email: "",
       sub: "bia-sync",
+      role: "admin",
       simulated: false,
       scope: "production",
       canWrite: true,
@@ -47,41 +57,7 @@ export async function requireSyncAccess(request: Request): Promise<Viewer | Resp
   return requireOwner(request);
 }
 
-export async function requirePendingAccess(request: Request): Promise<Viewer | Response> {
-  if (syncTokenMatches(request)) {
-    return {
-      name: "Bia",
-      sub: "bia-sync",
-      simulated: false,
-      scope: "production",
-      canWrite: false,
-    };
-  }
-  return requireViewer(request);
-}
-
-function viewerFromIdentity(identity: VerifiedIdentity): Viewer {
-  const name =
-    identity.kind === "key"
-      ? identity.name || "Chave de integração"
-      : identity.name || identity.email || "Comprador";
-  return {
-    name,
-    sub: identity.sub,
-    simulated: identity.simulated,
-    scope: identity.stage === "preview" ? "preview" : "production",
-    canWrite: isOwner(identity),
-  };
-}
-
-function isOwner(identity: VerifiedIdentity): boolean {
-  if (identity.kind !== "person") return false;
-  if (identity.appVisibility === "private") return true;
-  if (identity.appVisibility === "team") return identity.teamRole === "admin";
-  return false;
-}
-
-function syncTokenMatches(request: Request): boolean {
+export function syncTokenMatches(request: Request): boolean {
   const expected = process.env.BIA_SYNC_TOKEN?.trim() ?? "";
   if (!expected) return false;
   const header = request.headers.get("x-bia-sync-token")?.trim() ?? "";
@@ -92,4 +68,8 @@ function syncTokenMatches(request: Request): boolean {
   const right = Buffer.from(expected);
   if (left.length !== right.length) return false;
   return timingSafeEqual(left, right);
+}
+
+function unauthorized(): Response {
+  return Response.json({ error: "Não autenticado." }, { status: 401, headers: { "cache-control": "private, no-store" } });
 }

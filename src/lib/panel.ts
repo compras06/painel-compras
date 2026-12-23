@@ -44,7 +44,7 @@ function bool(value: unknown): boolean {
 
 export async function loadState(
   scope: Scope,
-  viewer: { name: string; simulated: boolean; canWrite?: boolean },
+  viewer: { name: string; email?: string; role?: "admin" | "viewer"; simulated: boolean; canWrite?: boolean },
 ): Promise<PanelState> {
   await ensureSeed(scope);
   const [
@@ -80,7 +80,13 @@ export async function loadState(
   const sync = mapSync(syncRows[0]);
 
   return {
-    viewer: { name: viewer.name, simulated: viewer.simulated, canWrite: Boolean(viewer.canWrite) },
+    viewer: {
+      name: viewer.name,
+      email: viewer.email,
+      role: viewer.role,
+      simulated: viewer.simulated,
+      canWrite: Boolean(viewer.canWrite),
+    },
     sampleData: sync.source === "demonstracao",
     sync,
     counters: countActions(mappedApprovals, mappedQuotes, mappedOrders, mappedDoubts),

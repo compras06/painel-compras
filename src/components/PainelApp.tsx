@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BudgetImpactCard } from "@/components/BudgetImpact";
 import { HomeView, type DrawerTarget, type HomeTarget } from "@/components/HomeView";
 import { IndicadoresView } from "@/components/IndicadoresView";
+import { UsersPanel } from "@/components/UsersPanel";
 import { channelLabel, formatBRL, formatDateTime, hoursOpen, isOlderThan48h } from "@/lib/format";
 import { alltrackNeedsAction, datesInText, isWithinDays, parseBrDate } from "@/lib/home";
 import { matchesQuery, searchPanel, type SearchHit } from "@/lib/search";
@@ -53,10 +54,15 @@ export function PainelApp() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
+  const [usersOpen, setUsersOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
     const response = await fetch("/api/state", { cache: "no-store" });
+    if (response.status === 401) {
+      window.location.href = "/login";
+      throw new Error("Não autenticado.");
+    }
     const data = (await response.json()) as PanelState & { error?: string };
     if (!response.ok) throw new Error(data.error || "Não foi possível carregar o painel.");
     setState(data);
@@ -74,6 +80,10 @@ export function PainelApp() {
     let cancelled = false;
     fetch("/api/state", { cache: "no-store" })
       .then(async (response) => {
+        if (response.status === 401) {
+          window.location.href = "/login";
+          return;
+        }
         const data = (await response.json()) as PanelState & { error?: string };
         if (!response.ok) throw new Error(data.error || "Não foi possível carregar o painel.");
         if (cancelled) return;
@@ -333,6 +343,7 @@ export function PainelApp() {
           <p className="text-[11px] uppercase tracking-[0.16em] text-[var(--faint)]">Grupo Alltech</p>
           <h1 className="mt-1 text-base font-semibold">Painel Compras</h1>
           <p className="mt-1 text-xs text-[var(--muted)]">{state.viewer.name}</p>
+          <p className="mt-1 text-[11px] text-[var(--faint)]">{state.viewer.role === "admin" ? "Admin" : "Visualização"}</p>
         </div>
         <nav className="flex flex-1 flex-col gap-1 p-3">
           {NAV.map((item) => {
@@ -445,6 +456,26 @@ export function PainelApp() {
                 />
               </>
             ) : null}
+            <div className="hidden min-w-0 text-right sm:block">
+              <p className="truncate text-xs">{state.viewer.name}</p>
+              <p className="text-[11px] text-[var(--faint)]">{state.viewer.role === "admin" ? "Admin" : "Visualização"}</p>
+            </div>
+            {state.viewer.role === "admin" ? (
+              <button type="button" className="rounded-lg border border-[var(--border)] px-2.5 py-2 text-xs" onClick={() => setUsersOpen(true)}>
+                Usuários
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="rounded-lg border border-[var(--border)] px-2.5 py-2 text-xs"
+              onClick={() => {
+                void fetch("/api/auth/logout", { method: "POST" }).then(() => {
+                  window.location.href = "/login";
+                });
+              }}
+            >
+              Sair
+            </button>
             <div className="relative">
               <button
                 type="button"
@@ -531,6 +562,7 @@ export function PainelApp() {
               drafts={drafts}
               busyId={busyId}
               pendingOnly={listFilter === "pendentes"}
+              canWrite={state.viewer.canWrite}
               onClearFilter={() => setListFilter(null)}
               onDraft={(id, value) => setDrafts((current) => ({ ...current, [id]: value }))}
               onAction={runAction}
@@ -611,6 +643,8 @@ export function PainelApp() {
           {notice}
         </div>
       ) : null}
+
+      {usersOpen && state.viewer.role === "admin" ? <UsersPanel onClose={() => setUsersOpen(false)} /> : null}
 
       {drawer ? (
         <DetailDrawer
@@ -705,6 +739,7 @@ function DecideView({
             approval={approval}
             draft={drafts[approval.id] ?? approval.draftText}
             busy={busyId === approval.id}
+            canWrite={state.viewer.canWrite}
             onDraft={onDraft}
             onAction={onAction}
             onOpen={() => onOpen({ kind: "approval", id: approval.id })}
@@ -717,7 +752,7 @@ function DecideView({
             <h3 className="text-sm font-medium text-[var(--muted)]">Prontos para PC</h3>
             <div className="grid gap-3 lg:grid-cols-2">
               {ready.map((quote) => (
-                <QuoteCard key={quote.id} quote={quote} company={companyName(quote.companyId)} onOpen={() => onOpen({ kind: "quote", id: quote.id })} onCsv={onCsv} />
+                <QuoteCard key={quote.id} quote={quote} company={companyName(quote.companyId)} canWrite={state.viewer.canWrite} onOpen={() => onOpen({ kind: "quote", id: quote.id })} onCsv={onCsv} />
               ))}
             </div>
           </section>
@@ -751,13 +786,15 @@ function DecideView({
                   Abrir cotação
                 </button>
               ) : null}
-              <button
-                type="button"
-                className="rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-zinc-950"
-                onClick={() => onAction({ type: "resolve_doubt", entityType: "doubt", entityId: doubt.id }, doubt.id)}
-              >
-                Marcar resolvida
-              </button>
+              {state.viewer.canWrite ? (
+                <button
+                  type="button"
+                  className="rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-zinc-950"
+                  onClick={() => onAction({ type: "resolve_doubt", entityType: "doubt", entityId: doubt.id }, doubt.id)}
+                >
+                  Marcar resolvida
+                </button>
+              ) : null}
             </div>
           </article>
         ))}
@@ -783,6 +820,7 @@ function ApprovalsView({
   drafts,
   busyId,
   pendingOnly,
+  canWrite,
   onClearFilter,
   onDraft,
   onAction,
@@ -793,6 +831,7 @@ function ApprovalsView({
   drafts: Record<string, string>;
   busyId: string | null;
   pendingOnly: boolean;
+  canWrite: boolean;
   onClearFilter: () => void;
   onDraft: (id: string, value: string) => void;
   onAction: (payload: Record<string, unknown>, busyKey: string) => Promise<boolean>;
@@ -813,6 +852,7 @@ function ApprovalsView({
           approval={approval}
           draft={drafts[approval.id] ?? approval.draftText}
           busy={busyId === approval.id}
+          canWrite={canWrite}
           onDraft={onDraft}
           onAction={onAction}
           onOpen={() => onOpen({ kind: "approval", id: approval.id })}
@@ -826,6 +866,7 @@ function ApprovalCard({
   approval,
   draft,
   busy,
+  canWrite,
   onDraft,
   onAction,
   onOpen,
@@ -833,6 +874,7 @@ function ApprovalCard({
   approval: Approval;
   draft: string;
   busy: boolean;
+  canWrite: boolean;
   onDraft: (id: string, value: string) => void;
   onAction: (payload: Record<string, unknown>, busyKey: string) => Promise<boolean>;
   onOpen: () => void;
@@ -875,12 +917,12 @@ function ApprovalCard({
       <textarea
         id={`draft-${approval.id}`}
         value={draft}
-        disabled={!pending || busy}
+        disabled={!pending || busy || !canWrite}
         onChange={(event) => onDraft(approval.id, event.target.value)}
         rows={4}
         className="mt-1 w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm leading-6 text-white disabled:opacity-70"
       />
-      {pending ? (
+      {pending && canWrite ? (
         <div className="mt-3 flex flex-wrap gap-2">
           <button
             type="button"
@@ -998,6 +1040,7 @@ function QuotesView({
                             key={quote.id}
                             quote={quote}
                             company={company.name}
+                            canWrite={state.viewer.canWrite}
                             onOpen={() => onOpen({ kind: "quote", id: quote.id })}
                             onCsv={onCsv}
                           />
@@ -1039,9 +1082,11 @@ function QuotesView({
                     <td className="px-3 py-2">{quote.totalCents ? formatBRL(quote.totalCents) : "não informado"}</td>
                     <td className="px-3 py-2">{quote.nextAction}</td>
                     <td className="px-3 py-2">
-                      <button type="button" className="rounded-md border border-[var(--border)] px-2 py-1 text-xs" onClick={() => onCsv(quote.id, "pc")}>
-                        CSV
-                      </button>
+                      {state.viewer.canWrite ? (
+                        <button type="button" className="rounded-md border border-[var(--border)] px-2 py-1 text-xs" onClick={() => onCsv(quote.id, "pc")}>
+                          CSV
+                        </button>
+                      ) : null}
                     </td>
                   </tr>
                 ))}
@@ -1056,11 +1101,13 @@ function QuotesView({
 function QuoteCard({
   quote,
   company,
+  canWrite,
   onOpen,
   onCsv,
 }: {
   quote: Quote;
   company: string;
+  canWrite: boolean;
   onOpen: () => void;
   onCsv: (quoteId: string, kind: "pc" | "cadastro") => Promise<void>;
 }) {
@@ -1084,9 +1131,11 @@ function QuoteCard({
         </p>
       </button>
       <div className="mt-3">
-        <button type="button" className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm" onClick={() => onCsv(quote.id, "pc")}>
-          CSV
-        </button>
+        {canWrite ? (
+          <button type="button" className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm" onClick={() => onCsv(quote.id, "pc")}>
+            CSV
+          </button>
+        ) : null}
       </div>
     </article>
   );
@@ -1479,14 +1528,16 @@ function DetailDrawer({
               {quote ? (
                 <>
                   <p className="text-sm leading-6 text-zinc-300">{quote.budgetSummary}</p>
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" className="rounded-lg bg-white px-3 py-2 text-sm font-medium text-zinc-950" onClick={() => onCsv(quote.id, "pc")}>
-                      Baixar CSV do PC
-                    </button>
-                    <button type="button" className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm" onClick={() => onCsv(quote.id, "cadastro")}>
-                      Baixar CSV de cadastro
-                    </button>
-                  </div>
+                  {state.viewer.canWrite ? (
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" className="rounded-lg bg-white px-3 py-2 text-sm font-medium text-zinc-950" onClick={() => onCsv(quote.id, "pc")}>
+                        Baixar CSV do PC
+                      </button>
+                      <button type="button" className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm" onClick={() => onCsv(quote.id, "cadastro")}>
+                        Baixar CSV de cadastro
+                      </button>
+                    </div>
+                  ) : null}
                   <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3 text-xs leading-5 text-zinc-300">{preview || "Montando preview…"}</pre>
                 </>
               ) : (

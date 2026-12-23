@@ -178,7 +178,7 @@ export type Counters = {
 };
 
 export type PanelState = {
-  viewer: { name: string; simulated: boolean; canWrite: boolean };
+  viewer: { name: string; email?: string; role?: "admin" | "viewer"; simulated: boolean; canWrite: boolean };
   sampleData: boolean;
   sync: SyncMeta;
   counters: Counters;

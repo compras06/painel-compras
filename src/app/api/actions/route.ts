@@ -44,7 +44,13 @@ export async function POST(request: Request) {
 
   try {
     await applyAction(viewer.scope, { name: viewer.name, sub: viewer.sub }, input);
-    const state = await loadState(viewer.scope, { name: viewer.name, simulated: viewer.simulated, canWrite: viewer.canWrite });
+    const state = await loadState(viewer.scope, {
+      name: viewer.name,
+      email: viewer.email,
+      role: viewer.role,
+      simulated: viewer.simulated,
+      canWrite: viewer.canWrite,
+    });
     return json(state);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Não foi possível registrar a ação.";

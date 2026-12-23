@@ -14,6 +14,8 @@ Painel operacional de compras do Grupo Alltech, em português, para decisão rá
 
 Os dados iniciais são de demonstração. Fornecedores e contatos são fictícios.
 
+O painel exige login. O admin principal entra com `PAINEL_ADMIN_EMAIL` (padrão `compras06@grupoalltech.com.br`) e `PAINEL_ADMIN_PASSWORD`. A sessão usa `SESSION_SECRET`. `POST /api/sync` aceita `BIA_SYNC_TOKEN` sem cookie, para a rotina da Bia.
+
 ## Desenvolvimento
 
 ```bash

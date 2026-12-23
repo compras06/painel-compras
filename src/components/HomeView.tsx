@@ -146,6 +146,7 @@ export function HomeView({
                 companyName={companyName}
                 draft={item.kind === "approval" ? drafts[item.id] ?? item.approval.draftText : ""}
                 busy={busyId === item.id}
+                canWrite={state.viewer.canWrite}
                 onOpen={onOpen}
                 onAction={onAction}
               />
@@ -263,6 +264,7 @@ function UrgentCard({
   companyName,
   draft,
   busy,
+  canWrite,
   onOpen,
   onAction,
 }: {
@@ -270,6 +272,7 @@ function UrgentCard({
   companyName: (id: string | null) => string;
   draft: string;
   busy: boolean;
+  canWrite: boolean;
   onOpen: (target: DrawerTarget) => void;
   onAction: (payload: Record<string, unknown>, busyKey: string) => Promise<boolean>;
 }) {
@@ -288,16 +291,18 @@ function UrgentCard({
         </div>
         <p className="mt-2 text-sm leading-6 text-zinc-300">{approval.reason}</p>
         <div className="mt-3 flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={busy}
-            className="rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-zinc-950 disabled:opacity-60"
-            onClick={() =>
-              onAction({ type: "approve", entityType: "approval", entityId: approval.id, draftText: draft }, approval.id)
-            }
-          >
-            Aprovar
-          </button>
+          {canWrite ? (
+            <button
+              type="button"
+              disabled={busy}
+              className="rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-zinc-950 disabled:opacity-60"
+              onClick={() =>
+                onAction({ type: "approve", entityType: "approval", entityId: approval.id, draftText: draft }, approval.id)
+              }
+            >
+              Aprovar
+            </button>
+          ) : null}
           <button
             type="button"
             className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm"

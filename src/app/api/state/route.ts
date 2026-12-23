@@ -8,6 +8,8 @@ export async function GET(request: Request) {
   try {
     const state = await loadState(viewer.scope, {
       name: viewer.name,
+      email: viewer.email,
+      role: viewer.role,
       simulated: viewer.simulated,
       canWrite: viewer.canWrite,
     });
