@@ -4,6 +4,7 @@ Painel operacional de compras do Grupo Alltech, em português, para decisão rá
 
 ## O que o painel faz
 
+- Tela **Início**, visão padrão com KPIs, fila urgente, resumo por empresa, prazos de 7 dias e pulso da última rodada.
 - Fila **Para decidir**, com aprovações, cotações prontas para PC, pedidos bloqueados e dúvidas abertas há mais de 48 horas.
 - Aprovações de WhatsApp e e-mail com rascunho editável. Aprovar, recusar e salvar edição gravam no servidor e entram no histórico.
 - Cotações agrupadas por empresa e etapa, com visão em tabela.

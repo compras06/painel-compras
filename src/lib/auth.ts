@@ -1,4 +1,4 @@
-import { requireIdentity } from "../../cursor/identity";
+import { requireIdentity, requireTeamRole } from "../../cursor/identity";
 import type { Scope } from "./types";
 
 export type Viewer = {
@@ -11,6 +11,12 @@ export type Viewer = {
 export async function requireViewer(request: Request): Promise<Viewer | Response> {
   const identity = await requireIdentity(request);
   if (identity instanceof Response) return identity;
+
+  if (identity.appVisibility === "team") {
+    const allowed = requireTeamRole(identity, ["admin", "member", "service"]);
+    if (allowed instanceof Response) return allowed;
+  }
+
   const name =
     identity.kind === "key"
       ? identity.name || "Chave de integração"

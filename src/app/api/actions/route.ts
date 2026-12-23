@@ -1,6 +1,7 @@
 import { requireViewer } from "@/lib/auth";
 import { asRecord, asString, badRequest, json, readJson } from "@/lib/http";
 import { applyAction, loadState, type ActionInput } from "@/lib/panel";
+import { takeActionSlot } from "@/lib/rate-limit";
 
 const TYPES = new Set(["approve", "refuse", "save_edit", "generate_csv", "resolve_doubt"]);
 const ENTITIES = new Set(["approval", "quote", "order", "doubt"]);
@@ -8,6 +9,9 @@ const ENTITIES = new Set(["approval", "quote", "order", "doubt"]);
 export async function POST(request: Request) {
   const viewer = await requireViewer(request);
   if (viewer instanceof Response) return viewer;
+  if (!takeActionSlot(viewer.sub)) {
+    return json({ error: "Muitas ações em pouco tempo. Aguarde um instante e tente de novo." }, 429);
+  }
 
   let body: unknown;
   try {

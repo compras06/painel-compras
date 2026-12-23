@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { HomeView, type DrawerTarget, type HomeTarget } from "@/components/HomeView";
 import { channelLabel, formatBRL, formatDateTime, hoursOpen, isOlderThan48h } from "@/lib/format";
+import { alltrackNeedsAction, datesInText, isWithinDays, parseBrDate } from "@/lib/home";
 import { matchesQuery, searchPanel, type SearchHit } from "@/lib/search";
 import {
   ORDER_STATUS_LABEL,
@@ -15,28 +17,27 @@ import {
   type Quote,
 } from "@/lib/types";
 
-type Section = "decidir" | "aprovacoes" | "cotacoes" | "pedidos" | "alltrack" | "historico";
+type Section = "inicio" | "decidir" | "aprovacoes" | "cotacoes" | "pedidos" | "alltrack" | "historico";
 type QuoteView = "cards" | "tabela";
 type DrawerTab = "resumo" | "comparativo" | "arquivos" | "historico";
+type ListFilter = "precisa" | "pendentes" | "prontas" | "pendentes_pc" | "prazos" | "acao" | null;
 
-type DrawerTarget =
-  | { kind: "quote"; id: string }
-  | { kind: "approval"; id: string }
-  | { kind: "order"; id: string };
-
-const NAV: { id: Section; label: string }[] = [
-  { id: "decidir", label: "Para decidir" },
-  { id: "aprovacoes", label: "Aprovações" },
-  { id: "cotacoes", label: "Cotações" },
-  { id: "pedidos", label: "Pedidos / PCs" },
-  { id: "alltrack", label: "Alltrack" },
-  { id: "historico", label: "Histórico" },
+const NAV: { id: Section; label: string; short: string }[] = [
+  { id: "inicio", label: "Início", short: "Início" },
+  { id: "decidir", label: "Para decidir", short: "Decidir" },
+  { id: "aprovacoes", label: "Aprovações", short: "Aprov." },
+  { id: "cotacoes", label: "Cotações", short: "Cot." },
+  { id: "pedidos", label: "Pedidos / PCs", short: "PCs" },
+  { id: "alltrack", label: "Alltrack", short: "Track" },
+  { id: "historico", label: "Histórico", short: "Hist." },
 ];
 
 export function PainelApp() {
   const [state, setState] = useState<PanelState | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [section, setSection] = useState<Section>("decidir");
+  const [section, setSection] = useState<Section>("inicio");
+  const [listFilter, setListFilter] = useState<ListFilter>(null);
+  const [companyFilter, setCompanyFilter] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [quoteView, setQuoteView] = useState<QuoteView>("cards");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -179,25 +180,74 @@ export function PainelApp() {
     setSearchOpen(false);
   }
 
+  function goToSection(next: Section) {
+    setSection(next);
+    setListFilter(null);
+    setCompanyFilter(null);
+    setMenuOpen(false);
+  }
+
+  function openHomeTarget(target: HomeTarget) {
+    if (target.kind === "precisa") {
+      setSection("decidir");
+      setListFilter("precisa");
+      setCompanyFilter(null);
+      return;
+    }
+    if (target.kind === "prontos") {
+      setSection("cotacoes");
+      setListFilter("prontas");
+      setCompanyFilter(null);
+      return;
+    }
+    if (target.kind === "pedidos") {
+      setSection("pedidos");
+      setListFilter("pendentes_pc");
+      setCompanyFilter(null);
+      return;
+    }
+    if (target.kind === "prazos") {
+      setSection("alltrack");
+      setListFilter("prazos");
+      setCompanyFilter(null);
+      return;
+    }
+    if (target.kind === "alltrack") {
+      setSection("alltrack");
+      setListFilter("acao");
+      setCompanyFilter(null);
+      return;
+    }
+    if (target.kind === "empresa") {
+      setSection("cotacoes");
+      setListFilter(null);
+      setCompanyFilter(target.companyId);
+      return;
+    }
+    setSection("historico");
+    setListFilter(null);
+    setCompanyFilter(null);
+  }
+
   function openHit(hit: SearchHit) {
     setQuery("");
     setSearchOpen(false);
     if (hit.approvalId) {
-      setSection("aprovacoes");
+      goToSection("aprovacoes");
       openDrawer({ kind: "approval", id: hit.approvalId });
       return;
     }
     if (hit.orderId && hit.kind === "pedido") {
-      setSection("pedidos");
+      goToSection("pedidos");
       openDrawer({ kind: "order", id: hit.orderId });
       return;
     }
     if (hit.quoteId) {
-      setSection("cotacoes");
+      goToSection("cotacoes");
       openDrawer({ kind: "quote", id: hit.quoteId });
       return;
     }
-    setSection("alltrack");
+    goToSection("alltrack");
   }
 
   if (error && !state) {
@@ -257,10 +307,7 @@ export function PainelApp() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => {
-                  setSection(item.id);
-                  setMenuOpen(false);
-                }}
+                onClick={() => goToSection(item.id)}
                 className={`flex items-center justify-between rounded-lg px-3 py-2 text-left text-sm ${
                   active ? "bg-[var(--surface-2)] text-white" : "text-[var(--muted)] hover:bg-[var(--surface)] hover:text-white"
                 }`}
@@ -336,22 +383,24 @@ export function PainelApp() {
               </button>
             </div>
           </div>
-          <div className="mt-3 grid grid-cols-2 gap-2 xl:grid-cols-4">
-            <Counter label="Para decidir" value={state.counters.paraDecidir} tone="amber" onClick={() => setSection("decidir")} />
-            <Counter label="Aprovações" value={state.counters.aprovacoes} tone="amber" onClick={() => setSection("aprovacoes")} />
-            <Counter label="Prontos p/ PC" value={state.counters.prontosPc} tone="blue" onClick={() => setSection("cotacoes")} />
-            <Counter
-              label="Dúvidas >48h"
-              value={state.counters.duvidas48h}
-              tone="rose"
-              onClick={() => {
-                setSection("decidir");
-                window.setTimeout(() => {
-                  document.getElementById("duvidas")?.scrollIntoView({ behavior: "smooth", block: "start" });
-                }, 50);
-              }}
-            />
-          </div>
+          {section === "inicio" ? null : (
+            <div className="mt-3 grid grid-cols-2 gap-2 xl:grid-cols-4">
+              <Counter label="Para decidir" value={state.counters.paraDecidir} tone="amber" onClick={() => goToSection("decidir")} />
+              <Counter label="Aprovações" value={state.counters.aprovacoes} tone="amber" onClick={() => goToSection("aprovacoes")} />
+              <Counter label="Prontos p/ PC" value={state.counters.prontosPc} tone="blue" onClick={() => goToSection("cotacoes")} />
+              <Counter
+                label="Dúvidas >48h"
+                value={state.counters.duvidas48h}
+                tone="rose"
+                onClick={() => {
+                  goToSection("decidir");
+                  window.setTimeout(() => {
+                    document.getElementById("duvidas")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }, 50);
+                }}
+              />
+            </div>
+          )}
           {syncOpen ? (
             <div className="mt-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
               <p className="text-sm font-medium">Sincronização</p>
@@ -363,7 +412,18 @@ export function PainelApp() {
           ) : null}
         </header>
 
-        <main className="panel-scroll min-h-0 flex-1 overflow-auto px-3 py-4 sm:px-5">
+        <main className="panel-scroll min-h-0 flex-1 overflow-auto px-3 py-4 pb-24 sm:px-5 lg:pb-4">
+          {section === "inicio" ? (
+            <HomeView
+              state={state}
+              drafts={drafts}
+              busyId={busyId}
+              companyName={companyName}
+              onNavigate={openHomeTarget}
+              onOpen={openDrawer}
+              onAction={runAction}
+            />
+          ) : null}
           {section === "decidir" ? (
             <DecideView
               state={state}
@@ -371,6 +431,8 @@ export function PainelApp() {
               drafts={drafts}
               busyId={busyId}
               companyName={companyName}
+              precisaOnly={listFilter === "precisa"}
+              onClearFilter={() => setListFilter(null)}
               onDraft={(id, value) => setDrafts((current) => ({ ...current, [id]: value }))}
               onAction={runAction}
               onOpen={openDrawer}
@@ -383,6 +445,8 @@ export function PainelApp() {
               query={query}
               drafts={drafts}
               busyId={busyId}
+              pendingOnly={listFilter === "pendentes"}
+              onClearFilter={() => setListFilter(null)}
               onDraft={(id, value) => setDrafts((current) => ({ ...current, [id]: value }))}
               onAction={runAction}
               onOpen={openDrawer}
@@ -397,18 +461,59 @@ export function PainelApp() {
               onOpen={openDrawer}
               onCsv={downloadCsv}
               companyName={companyName}
+              readyOnly={listFilter === "prontas"}
+              companyId={companyFilter}
+              onClearFilter={() => {
+                setListFilter(null);
+                setCompanyFilter(null);
+              }}
             />
           ) : null}
           {section === "pedidos" ? (
-            <OrdersView orders={state.orders} query={query} companyName={companyName} onOpen={openDrawer} />
+            <OrdersView
+              orders={state.orders}
+              query={query}
+              companyName={companyName}
+              onOpen={openDrawer}
+              pendingOnly={listFilter === "pendentes_pc"}
+              onClearFilter={() => setListFilter(null)}
+            />
           ) : null}
-          {section === "alltrack" ? <AlltrackView state={state} query={query} /> : null}
+          {section === "alltrack" ? (
+            <AlltrackView
+              state={state}
+              query={query}
+              actionOnly={listFilter === "acao"}
+              deadlinesOnly={listFilter === "prazos"}
+              onClearFilter={() => setListFilter(null)}
+            />
+          ) : null}
           {section === "historico" ? <HistoryView state={state} query={query} /> : null}
         </main>
+
+        <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border)] bg-[var(--sidebar)] px-1 py-1 lg:hidden">
+          <div className="grid grid-cols-7 gap-0.5">
+            {NAV.map((item) => {
+              const active = section === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => goToSection(item.id)}
+                  className={`rounded-lg px-0.5 py-2 text-center text-[10px] leading-4 ${
+                    active ? "bg-[var(--surface-2)] text-white" : "text-[var(--muted)]"
+                  }`}
+                >
+                  {item.short}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
       </div>
 
       {notice ? (
-        <div className="fixed bottom-4 left-1/2 z-[60] -translate-x-1/2 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-4 py-2 text-sm shadow-2xl">
+        <div className="fixed bottom-20 left-1/2 z-[60] -translate-x-1/2 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-4 py-2 text-sm shadow-2xl lg:bottom-4">
           {notice}
         </div>
       ) : null}
@@ -458,6 +563,8 @@ function DecideView({
   drafts,
   busyId,
   companyName,
+  precisaOnly,
+  onClearFilter,
   onDraft,
   onAction,
   onOpen,
@@ -468,6 +575,8 @@ function DecideView({
   drafts: Record<string, string>;
   busyId: string | null;
   companyName: (id: string | null) => string;
+  precisaOnly: boolean;
+  onClearFilter: () => void;
   onDraft: (id: string, value: string) => void;
   onAction: (payload: Record<string, unknown>, busyKey: string) => Promise<boolean>;
   onOpen: (target: DrawerTarget) => void;
@@ -492,6 +601,7 @@ function DecideView({
   return (
     <div className="space-y-6">
       <SectionTitle title="Para decidir" detail="O que exige ação hoje, em uma fila só." />
+      {precisaOnly ? <FilterBanner label="Mostrando só o que precisa de você: aprovações pendentes e dúvidas há mais de 48 horas." onClear={onClearFilter} /> : null}
       <section className="space-y-3">
         <h3 className="text-sm font-medium text-[var(--muted)]">Aprovações pendentes</h3>
         {approvals.length === 0 ? <Empty text="Nenhuma aprovação pendente." /> : null}
@@ -507,22 +617,26 @@ function DecideView({
           />
         ))}
       </section>
-      <section className="space-y-3">
-        <h3 className="text-sm font-medium text-[var(--muted)]">Prontos para PC</h3>
-        <div className="grid gap-3 lg:grid-cols-2">
-          {ready.map((quote) => (
-            <QuoteCard key={quote.id} quote={quote} company={companyName(quote.companyId)} onOpen={() => onOpen({ kind: "quote", id: quote.id })} onCsv={onCsv} />
-          ))}
-        </div>
-      </section>
-      <section className="space-y-3">
-        <h3 className="text-sm font-medium text-[var(--muted)]">Pedidos bloqueados</h3>
-        <div className="grid gap-3 lg:grid-cols-2">
-          {blocked.map((order) => (
-            <OrderCard key={order.id} order={order} company={companyName(order.companyId)} onOpen={() => onOpen({ kind: "order", id: order.id })} />
-          ))}
-        </div>
-      </section>
+      {precisaOnly ? null : (
+        <>
+          <section className="space-y-3">
+            <h3 className="text-sm font-medium text-[var(--muted)]">Prontos para PC</h3>
+            <div className="grid gap-3 lg:grid-cols-2">
+              {ready.map((quote) => (
+                <QuoteCard key={quote.id} quote={quote} company={companyName(quote.companyId)} onOpen={() => onOpen({ kind: "quote", id: quote.id })} onCsv={onCsv} />
+              ))}
+            </div>
+          </section>
+          <section className="space-y-3">
+            <h3 className="text-sm font-medium text-[var(--muted)]">Pedidos bloqueados</h3>
+            <div className="grid gap-3 lg:grid-cols-2">
+              {blocked.map((order) => (
+                <OrderCard key={order.id} order={order} company={companyName(order.companyId)} onOpen={() => onOpen({ kind: "order", id: order.id })} />
+              ))}
+            </div>
+          </section>
+        </>
+      )}
       <section id="duvidas" className="scroll-mt-4 space-y-3">
         <h3 className="text-sm font-medium text-[var(--muted)]">Dúvidas abertas há mais de 48 horas</h3>
         {doubts.map((doubt) => (
@@ -558,11 +672,24 @@ function DecideView({
   );
 }
 
+function FilterBanner({ label, onClear }: { label: string; onClear: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm">
+      <span className="text-[var(--muted)]">{label}</span>
+      <button type="button" className="text-[var(--blue)]" onClick={onClear}>
+        Limpar filtro
+      </button>
+    </div>
+  );
+}
+
 function ApprovalsView({
   approvals,
   query,
   drafts,
   busyId,
+  pendingOnly,
+  onClearFilter,
   onDraft,
   onAction,
   onOpen,
@@ -571,16 +698,21 @@ function ApprovalsView({
   query: string;
   drafts: Record<string, string>;
   busyId: string | null;
+  pendingOnly: boolean;
+  onClearFilter: () => void;
   onDraft: (id: string, value: string) => void;
   onAction: (payload: Record<string, unknown>, busyKey: string) => Promise<boolean>;
   onOpen: (target: DrawerTarget) => void;
 }) {
-  const visible = approvals.filter((item) =>
-    matchesQuery(`${item.id} ${item.supplier} ${item.recipient} ${item.project} ${item.costCenter} ${item.reason} ${item.draftText}`, query),
+  const visible = approvals.filter(
+    (item) =>
+      (!pendingOnly || item.status === "pendente") &&
+      matchesQuery(`${item.id} ${item.supplier} ${item.recipient} ${item.project} ${item.costCenter} ${item.reason} ${item.draftText}`, query),
   );
   return (
     <div className="space-y-3">
       <SectionTitle title="Aprovações" detail="Leia o card, ajuste o rascunho e decida em um clique." />
+      {pendingOnly ? <FilterBanner label="Mostrando só aprovações pendentes." onClear={onClearFilter} /> : null}
       {visible.map((approval) => (
         <ApprovalCard
           key={approval.id}
@@ -698,6 +830,9 @@ function QuotesView({
   onOpen,
   onCsv,
   companyName,
+  readyOnly,
+  companyId,
+  onClearFilter,
 }: {
   state: PanelState;
   query: string;
@@ -706,10 +841,21 @@ function QuotesView({
   onOpen: (target: DrawerTarget) => void;
   onCsv: (quoteId: string, kind: "pc" | "cadastro") => Promise<void>;
   companyName: (id: string | null) => string;
+  readyOnly: boolean;
+  companyId: string | null;
+  onClearFilter: () => void;
 }) {
-  const quotes = state.quotes.filter((quote) =>
-    matchesQuery(`${quote.id} ${quote.supplier} ${quote.project} ${quote.costCenter} ${quote.itemSummary} ${quote.items.map((item) => item.description).join(" ")}`, query),
+  const quotes = state.quotes.filter(
+    (quote) =>
+      (!readyOnly || quote.readyForPc) &&
+      (!companyId || quote.companyId === companyId) &&
+      matchesQuery(`${quote.id} ${quote.supplier} ${quote.project} ${quote.costCenter} ${quote.itemSummary} ${quote.items.map((item) => item.description).join(" ")}`, query),
   );
+  const filterLabel = readyOnly
+    ? "Mostrando só cotações prontas para PC."
+    : companyId
+      ? `Mostrando cotações de ${companyName(companyId)}.`
+      : null;
 
   return (
     <div className="space-y-4">
@@ -732,6 +878,7 @@ function QuotesView({
           </button>
         </div>
       </div>
+      {filterLabel ? <FilterBanner label={filterLabel} onClear={onClearFilter} /> : null}
 
       {view === "cards"
         ? state.companies.map((company) => {
@@ -851,16 +998,25 @@ function OrdersView({
   query,
   companyName,
   onOpen,
+  pendingOnly,
+  onClearFilter,
 }: {
   orders: PurchaseOrder[];
   query: string;
   companyName: (id: string | null) => string;
   onOpen: (target: DrawerTarget) => void;
+  pendingOnly: boolean;
+  onClearFilter: () => void;
 }) {
-  const visible = orders.filter((order) => matchesQuery(`${order.pcNumber} ${order.supplier} ${order.project} ${order.costCenter} ${order.itemSummary}`, query));
+  const visible = orders.filter(
+    (order) =>
+      (!pendingOnly || order.status === "bloqueado" || order.status === "aguardando_emissao") &&
+      matchesQuery(`${order.pcNumber} ${order.supplier} ${order.project} ${order.costCenter} ${order.itemSummary}`, query),
+  );
   return (
     <div className="space-y-3">
       <SectionTitle title="Pedidos / PCs" detail="Bloqueios, emissões pendentes e pedidos já enviados." />
+      {pendingOnly ? <FilterBanner label="Mostrando PCs bloqueados e pendentes de emissão." onClear={onClearFilter} /> : null}
       <div className="grid gap-3 lg:grid-cols-2">
         {visible.map((order) => (
           <OrderCard key={order.id} order={order} company={companyName(order.companyId)} onOpen={() => onOpen({ kind: "order", id: order.id })} />
@@ -897,11 +1053,48 @@ function OrderCard({ order, company, onOpen }: { order: PurchaseOrder; company: 
   );
 }
 
-function AlltrackView({ state, query }: { state: PanelState; query: string }) {
-  const items = state.alltrack.filter((item) => matchesQuery(`${item.code} ${item.description} ${item.company} ${item.project} ${item.supplier} ${item.status}`, query));
+function AlltrackView({
+  state,
+  query,
+  actionOnly,
+  deadlinesOnly,
+  onClearFilter,
+}: {
+  state: PanelState;
+  query: string;
+  actionOnly: boolean;
+  deadlinesOnly: boolean;
+  onClearFilter: () => void;
+}) {
+  const items = state.alltrack.filter((item) => {
+    if (actionOnly && !alltrackNeedsAction(item)) return false;
+    if (deadlinesOnly) {
+      const dates = datesInText(`${item.note} ${item.status}`);
+      if (!dates.some((date) => isWithinDays(date, 7))) return false;
+    }
+    return matchesQuery(`${item.code} ${item.description} ${item.company} ${item.project} ${item.supplier} ${item.status}`, query);
+  });
+  const approvalDeadlines = deadlinesOnly
+    ? state.approvals.filter((approval) => {
+        if (approval.status !== "pendente") return false;
+        const date = parseBrDate(approval.deadline);
+        return date != null && isWithinDays(date, 7);
+      })
+    : [];
   return (
     <div className="space-y-3">
       <SectionTitle title="Alltrack" detail="Acompanhamento das compras em andamento." />
+      {actionOnly ? <FilterBanner label="Mostrando itens sem fornecedor ou sem ação." onClear={onClearFilter} /> : null}
+      {deadlinesOnly ? <FilterBanner label="Mostrando prazos e entregas dos próximos 7 dias." onClear={onClearFilter} /> : null}
+      {deadlinesOnly && approvalDeadlines.length > 0 ? (
+        <ul className="space-y-2">
+          {approvalDeadlines.map((approval) => (
+            <li key={approval.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm">
+              {approval.supplier} · {approval.id} · prazo {approval.deadline}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
         <table className="min-w-[760px] w-full text-left text-sm">
           <thead className="bg-[var(--surface-2)] text-xs text-[var(--muted)]">
