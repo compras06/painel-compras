@@ -24,6 +24,11 @@ export type QuoteItem = {
   sb1Code: string | null;
   unitCents: number | null;
   totalCents: number | null;
+  costCenter: string | null;
+  account: string | null;
+  deliveryDate: string | null;
+  obsInterna: string | null;
+  surplusPackaging: boolean;
 };
 
 export type QuoteComparison = {
@@ -56,6 +61,10 @@ export type Quote = {
   budgetSummary: string;
   targetCents: number | null;
   releasedAt: string | null;
+  supplierCode: string | null;
+  store: string | null;
+  paymentTerms: string | null;
+  nature: string | null;
   updatedAt: string;
   items: QuoteItem[];
   comparisons: QuoteComparison[];
@@ -139,6 +148,17 @@ export type Doubt = {
   question: string;
   openedAt: string;
   status: string;
+  answer: string | null;
+};
+
+export type KpiSnapshot = {
+  travaEnvioCotacoes?: { ativa?: boolean; ate?: string; motivo?: string };
+  preparoCotacoes2027?: {
+    total?: number;
+    porProjeto?: Record<string, number> | Array<{ projeto?: string; project?: string; total?: number }>;
+    comFornecedorHistoricoExato?: number;
+    semFornecedorHistoricoExato?: number;
+  };
 };
 
 export type HistoryEvent = {
@@ -191,6 +211,7 @@ export type PanelState = {
   history: HistoryEvent[];
   budgets: ProjectBudget[];
   integrations: { alltrackConfigured: boolean };
+  kpiSnapshot: KpiSnapshot | null;
 };
 
 export const STAGE_LABEL: Record<QuoteStage, string> = {

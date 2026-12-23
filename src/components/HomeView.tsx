@@ -105,6 +105,7 @@ export function HomeView({
         <h2 className="text-lg font-semibold">Início</h2>
         <p className="mt-1 text-sm text-[var(--muted)]">O que pede decisão agora, depois o contexto da operação.</p>
       </div>
+      <KpiNotice state={state} />
 
       <section className="grid grid-cols-2 gap-2 xl:grid-cols-5">
         {kpis.map((kpi) => (
@@ -259,6 +260,32 @@ export function HomeView({
   );
 }
 
+function KpiNotice({ state }: { state: PanelState }) {
+  const snapshot = state.kpiSnapshot;
+  if (!snapshot) return null;
+  const lock = snapshot.travaEnvioCotacoes;
+  const prep = snapshot.preparoCotacoes2027;
+  if (!lock?.ativa && !prep) return null;
+  const until = lock?.ate ? lock.ate : "04/01/2027";
+  return (
+    <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-3 text-sm">
+      {lock?.ativa ? (
+        <p>
+          Trava de envio de cotações ativa até {until}
+          {lock.motivo ? ` · ${lock.motivo}` : ""}. Os botões do painel continuam liberados.
+        </p>
+      ) : null}
+      {prep ? (
+        <p className="mt-1 text-[var(--muted)]">
+          Preparo da retomada: {prep.total ?? 108} itens
+          {prep.comFornecedorHistoricoExato != null ? ` · ${prep.comFornecedorHistoricoExato} com fornecedor histórico exato` : ""}
+          {prep.semFornecedorHistoricoExato != null ? ` · ${prep.semFornecedorHistoricoExato} sem fornecedor histórico exato` : ""}.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 function UrgentCard({
   item,
   companyName,
@@ -287,7 +314,7 @@ function UrgentCard({
               {channelLabel(approval.channel)} · {approval.id} · prazo {approval.deadline}
             </p>
           </div>
-          <span className="text-sm">{formatBRL(approval.amountCents)}</span>
+          {approval.amountCents ? <span className="text-sm">{formatBRL(approval.amountCents)}</span> : null}
         </div>
         <p className="mt-2 text-sm leading-6 text-zinc-300">{approval.reason}</p>
         <div className="mt-3 flex flex-wrap gap-2">

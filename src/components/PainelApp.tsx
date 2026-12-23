@@ -6,6 +6,7 @@ import { HomeView, type DrawerTarget, type HomeTarget } from "@/components/HomeV
 import { IndicadoresView } from "@/components/IndicadoresView";
 import { UsersPanel } from "@/components/UsersPanel";
 import { channelLabel, formatBRL, formatDateTime, hoursOpen, isOlderThan48h } from "@/lib/format";
+import { fastenerValidity } from "@/lib/fasteners";
 import { alltrackNeedsAction, datesInText, isWithinDays, parseBrDate } from "@/lib/home";
 import { matchesQuery, searchPanel, type SearchHit } from "@/lib/search";
 import {
@@ -21,7 +22,7 @@ import {
 } from "@/lib/types";
 
 type Section = "inicio" | "indicadores" | "decidir" | "aprovacoes" | "cotacoes" | "pedidos" | "alltrack" | "historico";
-type QuoteView = "cards" | "tabela";
+type QuoteView = "cards" | "tabela" | "fornecedor";
 type DrawerTab = "resumo" | "comparativo" | "arquivos" | "historico";
 type ListFilter = "precisa" | "pendentes" | "prontas" | "pendentes_pc" | "prazos" | "acao" | null;
 
@@ -45,7 +46,7 @@ export function PainelApp() {
   const [projectFilter, setProjectFilter] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
-  const [quoteView, setQuoteView] = useState<QuoteView>("cards");
+  const [quoteView, setQuoteView] = useState<QuoteView>("fornecedor");
   const [menuOpen, setMenuOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -780,6 +781,15 @@ function DecideView({
               {doubt.costCenter} · {doubt.project}
             </p>
             <p className="mt-2 text-sm leading-6">{doubt.question}</p>
+            {state.viewer.canWrite ? (
+              <textarea
+                value={drafts[`doubt-${doubt.id}`] ?? ""}
+                onChange={(event) => onDraft(`doubt-${doubt.id}`, event.target.value)}
+                rows={3}
+                placeholder="Resposta para a Bia"
+                className="mt-3 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+              />
+            ) : null}
             <div className="mt-3 flex flex-wrap gap-2">
               {doubt.quoteId ? (
                 <button type="button" className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm" onClick={() => onOpen({ kind: "quote", id: doubt.quoteId! })}>
@@ -790,7 +800,12 @@ function DecideView({
                 <button
                   type="button"
                   className="rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-zinc-950"
-                  onClick={() => onAction({ type: "resolve_doubt", entityType: "doubt", entityId: doubt.id }, doubt.id)}
+                  onClick={() =>
+                    onAction(
+                      { type: "resolve_doubt", entityType: "doubt", entityId: doubt.id, answer: drafts[`doubt-${doubt.id}`] ?? "" },
+                      doubt.id,
+                    )
+                  }
                 >
                   Marcar resolvida
                 </button>
@@ -887,17 +902,19 @@ function ApprovalCard({
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] text-[var(--muted)]">{channelLabel(approval.channel)}</span>
             <span className="text-xs text-[var(--faint)]">{approval.id}</span>
-            <span className="text-sm font-medium">{approval.supplier}</span>
+            {missingField(approval.supplier) ? null : <span className="text-sm font-medium">{approval.supplier}</span>}
           </div>
           <p className="mt-1 text-xs text-[var(--muted)]">Para {approval.recipient}</p>
         </button>
         <StatusBadge status={approval.status} />
       </div>
       <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-        <p>
-          <span className="text-[var(--muted)]">Valor </span>
-          {formatBRL(approval.amountCents)}
-        </p>
+        {approval.amountCents ? (
+          <p>
+            <span className="text-[var(--muted)]">Valor </span>
+            {formatBRL(approval.amountCents)}
+          </p>
+        ) : null}
         <p>
           <span className="text-[var(--muted)]">Prazo </span>
           {approval.deadline}
@@ -907,10 +924,12 @@ function ApprovalCard({
         <span className="text-[var(--muted)]">Motivo. </span>
         {approval.reason}
       </p>
-      <p className="mt-1 text-sm leading-6">
-        <span className="text-[var(--muted)]">Se recusar. </span>
-        {approval.refuseConsequence}
-      </p>
+      {missingField(approval.refuseConsequence) ? null : (
+        <p className="mt-1 text-sm leading-6">
+          <span className="text-[var(--muted)]">Se recusar. </span>
+          {approval.refuseConsequence}
+        </p>
+      )}
       <label className="mt-3 block text-xs text-[var(--muted)]" htmlFor={`draft-${approval.id}`}>
         Rascunho
       </label>
@@ -1001,8 +1020,15 @@ function QuotesView({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <SectionTitle title="Cotações" detail="Agrupadas por empresa e etapa." />
+        <SectionTitle title="Cotações" detail="Agrupadas por fornecedor e empresa, com CC e projeto em cada linha." />
         <div className="flex rounded-lg border border-[var(--border)] p-1">
+          <button
+            type="button"
+            className={`rounded-md px-3 py-1.5 text-sm ${view === "fornecedor" ? "bg-[var(--surface-2)]" : "text-[var(--muted)]"}`}
+            onClick={() => onView("fornecedor")}
+          >
+            Fornecedor
+          </button>
           <button
             type="button"
             className={`rounded-md px-3 py-1.5 text-sm ${view === "cards" ? "bg-[var(--surface-2)]" : "text-[var(--muted)]"}`}
@@ -1021,7 +1047,28 @@ function QuotesView({
       </div>
       {filterLabel ? <FilterBanner label={filterLabel} onClear={onClearFilter} /> : null}
 
-      {view === "cards"
+      {view === "fornecedor"
+        ? supplierGroups(quotes, companyName).map((group) => (
+            <section key={group.key} className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
+              <h3 className="text-sm font-semibold">
+                {group.supplier} · {group.company}
+              </h3>
+              <ul className="space-y-2">
+                {group.quotes.map((quote) => (
+                  <li key={quote.id}>
+                    <button type="button" className="w-full text-left" onClick={() => onOpen({ kind: "quote", id: quote.id })}>
+                      <span className="text-sm">{quote.itemSummary}</span>
+                      <span className="mt-1 block text-xs text-[var(--muted)]">
+                        {quote.id} · {quote.costCenter} · {quote.project}
+                      </span>
+                      <FastenerBadge quote={quote} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))
+        : view === "cards"
         ? state.companies.map((company) => {
             const companyQuotes = quotes.filter((quote) => quote.companyId === company.id);
             if (companyQuotes.length === 0) return null;
@@ -1098,6 +1145,31 @@ function QuotesView({
   );
 }
 
+function supplierGroups(
+  quotes: Quote[],
+  companyName: (id: string | null) => string,
+): { key: string; supplier: string; company: string; quotes: Quote[] }[] {
+  const groups = new Map<string, { key: string; supplier: string; company: string; quotes: Quote[] }>();
+  for (const quote of quotes) {
+    const company = companyName(quote.companyId);
+    const key = `${quote.supplier}::${quote.companyId}`;
+    const current = groups.get(key) ?? { key, supplier: quote.supplier, company, quotes: [] };
+    current.quotes.push(quote);
+    groups.set(key, current);
+  }
+  return [...groups.values()];
+}
+
+function FastenerBadge({ quote }: { quote: Quote }) {
+  const validity = fastenerValidity(quote);
+  if (!validity) return null;
+  return (
+    <span className={`mt-2 inline-flex rounded-full px-2 py-0.5 text-[11px] ${validity === "vencida" ? "bg-rose-500/10 text-[var(--rose)]" : "bg-emerald-500/10 text-[var(--ok)]"}`}>
+      {validity === "vencida" ? "Vencida (>7 dias)" : "Válida"}
+    </span>
+  );
+}
+
 function QuoteCard({
   quote,
   company,
@@ -1125,6 +1197,7 @@ function QuoteCard({
         </div>
         <p className="mt-3 text-sm leading-6 text-zinc-300">{quote.itemSummary}</p>
         <p className="mt-2 text-xs text-[var(--muted)]">{company}</p>
+        <FastenerBadge quote={quote} />
         <p className="mt-2 text-sm">
           <span className="text-[var(--muted)]">Próxima ação. </span>
           {quote.nextAction}
@@ -1412,7 +1485,9 @@ function DetailDrawer({
               {approval ? (
                 <div className="space-y-2 text-sm leading-6">
                   <p>{approval.reason}</p>
-                  <p className="text-[var(--muted)]">Se recusar: {approval.refuseConsequence}</p>
+                  {missingField(approval.refuseConsequence) ? null : (
+                    <p className="text-[var(--muted)]">Se recusar: {approval.refuseConsequence}</p>
+                  )}
                   <p className="whitespace-pre-wrap">{approval.finalText ?? approval.draftText}</p>
                 </div>
               ) : null}

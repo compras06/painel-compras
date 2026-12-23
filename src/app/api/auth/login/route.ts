@@ -1,7 +1,7 @@
 import { authenticate, ensureAdminUser } from "@/lib/users";
 import { sessionCookie, sessionReady, signSession } from "@/lib/session";
 import { asRecord, badRequest, json, readJson } from "@/lib/http";
-import { takeActionSlot } from "@/lib/rate-limit";
+import { loginFailuresExceeded, recordLoginFailure } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   if (!sessionReady()) {
@@ -19,13 +19,16 @@ export async function POST(request: Request) {
   const password = typeof record?.password === "string" ? record.password.trim() : "";
   if (!email || !password) return json({ error: "E-mail ou senha inválidos" }, 401);
 
-  if (!takeActionSlot(`login-email:${email}`)) {
+  if (loginFailuresExceeded(email)) {
     return json({ error: "Muitas tentativas. Aguarde um instante." }, 429);
   }
 
   await ensureAdminUser();
   const user = await authenticate(email, password);
-  if (!user) return json({ error: "E-mail ou senha inválidos" }, 401);
+  if (!user) {
+    recordLoginFailure(email);
+    return json({ error: "E-mail ou senha inválidos" }, 401);
+  }
   const token = signSession(user.id, user.sessionVersion);
   if (!token) return json({ error: "Sessão indisponível." }, 503);
   return new Response(JSON.stringify({ user: { name: user.name, email: user.email, role: user.role } }), {

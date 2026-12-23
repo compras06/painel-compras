@@ -17,6 +17,7 @@ import type {
   PendingAction,
   ProjectBudget,
   PurchaseOrder,
+  KpiSnapshot,
   Quote,
   QuoteComparison,
   QuoteItem,
@@ -59,6 +60,7 @@ export async function loadState(
     history,
     syncRows,
     budgets,
+    kpiRows,
   ] = await Promise.all([
     sql<Record<string, unknown>>("select * from companies where scope = $1 order by sort_order", [scope]),
     sql<Record<string, unknown>>("select * from quotes where scope = $1 order by id", [scope]),
@@ -71,6 +73,7 @@ export async function loadState(
     sql<Record<string, unknown>>("select * from history_events where scope = $1 order by created_at desc limit 200", [scope]),
     sql<Record<string, unknown>>("select * from sync_meta where scope = $1", [scope]),
     sql<Record<string, unknown>>("select * from project_budgets where scope = $1 order by project", [scope]),
+    sql<Record<string, unknown>>("select payload from kpi_snapshots where scope = $1", [scope]),
   ]);
 
   const mappedQuotes = mapQuotes(scope, quotes, items, comparisons);
@@ -99,6 +102,7 @@ export async function loadState(
     history: history.map((row) => mapHistory(scope, row)),
     budgets: budgets.map(mapBudget),
     integrations: { alltrackConfigured: alltrackConfigured() },
+    kpiSnapshot: parseKpiSnapshot(kpiRows[0]?.payload),
   };
 }
 
@@ -125,6 +129,7 @@ export type ActionInput = {
   entityId: string;
   draftText?: string;
   csvKind?: "pc" | "cadastro";
+  answer?: string;
 };
 
 export async function applyAction(scope: Scope, actor: Actor, input: ActionInput): Promise<PanelState> {
@@ -142,7 +147,7 @@ export async function applyAction(scope: Scope, actor: Actor, input: ActionInput
     await recordCsv(scope, actor, entityId, input.csvKind ?? "pc");
   } else if (input.type === "resolve_doubt") {
     if (input.entityType !== "doubt") throw new Error("Informe a dúvida a encerrar.");
-    await resolveDoubt(scope, actor, entityId);
+    await resolveDoubt(scope, actor, entityId, input.answer ?? input.draftText ?? "");
   } else {
     throw new Error("Ação não reconhecida.");
   }
@@ -253,18 +258,53 @@ async function recordCsv(scope: Scope, actor: Actor, quoteId: string, kind: "pc"
   });
 }
 
-async function resolveDoubt(scope: Scope, actor: Actor, doubtId: string): Promise<void> {
+async function resolveDoubt(scope: Scope, actor: Actor, doubtId: string, answer: string): Promise<void> {
   const rows = await sql<Record<string, unknown>>("select * from doubts where scope = $1 and id = $2", [scope, doubtId]);
   if (!rows[0]) throw new Error("Dúvida não encontrada.");
+  const textAnswer = answer.trim();
+  if (!textAnswer) throw new Error("Informe a resposta da dúvida.");
+  if (textAnswer.length > 4000) throw new Error("A resposta ultrapassa 4.000 caracteres.");
   const now = new Date().toISOString();
   await withTransaction(async (query) => {
-    await query("update doubts set status = 'resolvida' where scope = $1 and id = $2", [scope, doubtId]);
+    await query("update doubts set status = 'resolvida', answer = $1 where scope = $2 and id = $3", [textAnswer, scope, doubtId]);
     const quoteId = rows[0].quote_id ? String(rows[0].quote_id) : null;
     if (quoteId) {
       await query("update quotes set doubt_open = false, updated_at = $1 where scope = $2 and id = $3", [now, scope, quoteId]);
     }
-    await insertHistory(query, scope, actor, "doubt", doubtId, "duvida_resolvida", "Dúvida marcada como resolvida.", null, now);
+    await insertHistory(query, scope, actor, "doubt", doubtId, "duvida_resolvida", "Dúvida respondida.", textAnswer, now);
+    await query(
+      `insert into pending_actions (id, scope, action_type, entity_type, entity_id, payload, status, created_at)
+       values ($1,$2,'resolve_doubt','doubt',$3,$4,'pending',$5)`,
+      [
+        internalId(scope, `ACT-${randomUUID()}`),
+        scope,
+        doubtId,
+        JSON.stringify({
+          doubtId: publicIdRequired(scope, doubtId),
+          answer: textAnswer,
+          answeredBy: actor.name,
+          answeredAt: now,
+        }),
+        now,
+      ],
+    );
   });
+}
+
+export async function ackPending(scope: Scope, ids: string[], status: "applied" | "consumed"): Promise<number> {
+  await ensureSeed(scope);
+  const now = new Date().toISOString();
+  let updated = 0;
+  for (const id of ids) {
+    const rows = await sql<{ id: string }>(
+      `update pending_actions set status = $1, processed_at = $2
+       where scope = $3 and id = $4 and status = 'pending'
+       returning id`,
+      [status, now, scope, internalId(scope, id)],
+    );
+    updated += rows.length;
+  }
+  return updated;
 }
 
 export async function buildCsv(scope: Scope, quoteId: string, kind: "pc" | "cadastro"): Promise<{ filename: string; body: string }> {
@@ -278,49 +318,56 @@ export async function buildCsv(scope: Scope, quoteId: string, kind: "pc" | "cada
     [scope, id],
   );
   const publicQuote = publicIdRequired(scope, id);
-  const header =
-    kind === "pc"
-      ? ["FILIAL", "COTACAO", "FORNECEDOR", "CC", "PROJETO", "COD_PRODUTO", "COD_SB1", "DESCRICAO", "QTD", "UM", "PRECO", "TOTAL"]
-      : ["FILIAL", "COTACAO", "FORNECEDOR", "COD_PRODUTO", "COD_SB1", "DESCRICAO", "UM", "SITUACAO"];
+  if (kind === "pc") {
+    const supplier = quote.supplier_code ? String(quote.supplier_code) : String(quote.supplier);
+    const store = quote.store ? String(quote.store) : "01";
+    const payment = quote.payment_terms ? String(quote.payment_terms) : "";
+    const nature = quote.nature ? String(quote.nature) : "";
+    const lines = [
+      "FORNECEDOR;LOJA;CONDICAO DE PAGAMENTO;MOEDA;NATUREZA;;",
+      `${csvSafe(supplier)};${csvSafe(store)};${csvSafe(payment)};1;${csvSafe(nature)};;`,
+      "CODIGO DO PRODUTO;QUANTIDADE;PRC UNITARIO;OBS INTERNA;CENTRO DE CUSTO;CONTA CONTABIL;DATA PREVISTA DE ENTREGA",
+    ];
+    for (const item of items) {
+      const lineCc = item.cost_center ? String(item.cost_center) : String(quote.cost_center);
+      lines.push(
+        [
+          csvSafe(item.protheus_code ? String(item.protheus_code) : ""),
+          csvDecimal(num(item.qty), Number.isInteger(num(item.qty)) ? 0 : 3),
+          item.unit_cents == null ? "" : csvDecimal(num(item.unit_cents) / 100),
+          csvSafe(obsInterna(quote, item, lineCc)),
+          csvSafe(lineCc),
+          csvSafe(item.account ? String(item.account) : ""),
+          csvSafe(item.delivery_date ? String(item.delivery_date) : ""),
+        ].join(";"),
+      );
+    }
+    return {
+      filename: `${publicQuote}-pc.csv`,
+      body: `${lines.join("\r\n")}\r\n`,
+    };
+  }
+  const header = ["FILIAL", "COTACAO", "FORNECEDOR", "COD_PRODUTO", "COD_SB1", "DESCRICAO", "UM", "SITUACAO"];
   const lines = [header.join(";")];
   for (const item of items) {
     const protheus = item.protheus_code ? String(item.protheus_code) : "não informado";
     const sb1 = item.sb1_code ? String(item.sb1_code) : "não informado";
-    if (kind === "pc") {
-      lines.push(
-        [
-          csvSafe(String(quote.company_id).split(":")[1] ?? ""),
-          csvSafe(publicQuote),
-          csvSafe(String(quote.supplier)),
-          csvSafe(String(quote.cost_center)),
-          csvSafe(String(quote.project)),
-          csvSafe(protheus),
-          csvSafe(sb1),
-          csvSafe(String(item.description)),
-          csvSafe(String(item.qty)),
-          csvSafe(String(item.unit)),
-          csvSafe(item.unit_cents == null ? "não informado" : formatBRL(num(item.unit_cents))),
-          csvSafe(item.total_cents == null ? "não informado" : formatBRL(num(item.total_cents))),
-        ].join(";"),
-      );
-    } else {
-      const missing = !item.protheus_code || !item.sb1_code;
-      lines.push(
-        [
-          csvSafe(String(quote.company_id).split(":")[1] ?? ""),
-          csvSafe(publicQuote),
-          csvSafe(String(quote.supplier)),
-          csvSafe(protheus),
-          csvSafe(sb1),
-          csvSafe(String(item.description)),
-          csvSafe(String(item.unit)),
-          csvSafe(missing ? "aguardando cadastro" : "cadastrado"),
-        ].join(";"),
-      );
-    }
+    const missing = !item.protheus_code || !item.sb1_code;
+    lines.push(
+      [
+        csvSafe(String(quote.company_id).split(":")[1] ?? ""),
+        csvSafe(publicQuote),
+        csvSafe(String(quote.supplier)),
+        csvSafe(protheus),
+        csvSafe(sb1),
+        csvSafe(String(item.description)),
+        csvSafe(String(item.unit)),
+        csvSafe(missing ? "aguardando cadastro" : "cadastrado"),
+      ].join(";"),
+    );
   }
   return {
-    filename: `${publicQuote}-${kind === "pc" ? "pc" : "cadastro"}.csv`,
+    filename: `${publicQuote}-cadastro.csv`,
     body: `\uFEFF${lines.join("\r\n")}\r\n`,
   };
 }
@@ -347,10 +394,12 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
     await query("delete from alltrack_items where scope = $1", [scope]);
     await query("delete from doubts where scope = $1", [scope]);
     await query("delete from project_budgets where scope = $1", [scope]);
-    await query("delete from kpi_snapshots where scope = $1", [scope]);
+    if (snapshot.kpis && typeof snapshot.kpis === "object") {
+      await query("delete from kpi_snapshots where scope = $1", [scope]);
+    }
     if (source !== "demonstracao") {
       await query("delete from history_events where scope = $1", [scope]);
-      await query("delete from pending_actions where scope = $1 and status = 'pending'", [scope]);
+      await query("delete from pending_actions where scope = $1 and status in ('applied', 'consumed')", [scope]);
     }
 
     const incomingCompanies = asArray(snapshot.companies, 50) ?? [];
@@ -379,8 +428,9 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
       await query(
         `insert into quotes (
           id, scope, company_id, stage, supplier, project, cost_center, item_summary, total_cents,
-          next_action, ready_for_pc, doubt_open, doubt_since, doubt_text, budget_summary, target_cents, released_at, updated_at
-        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+          next_action, ready_for_pc, doubt_open, doubt_since, doubt_text, budget_summary, target_cents, released_at,
+          supplier_code, store, payment_terms, nature, updated_at
+        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
         [
           internalId(scope, quoteId),
           scope,
@@ -399,6 +449,10 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
           text(row.budgetSummary, 1000) ?? "",
           moneyCents(row.targetCents ?? row.target_cents),
           text(row.releasedAt, 40) ?? text(row.released_at, 40),
+          text(row.supplierCode, 40) ?? text(row.supplier_code, 40),
+          text(row.store, 12) ?? text(row.loja, 12),
+          text(row.paymentTerms, 40) ?? text(row.payment_terms, 40) ?? text(row.condicaoPagamento, 40),
+          text(row.nature, 40) ?? text(row.natureza, 40),
           now,
         ],
       );
@@ -411,8 +465,9 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
         const itemId = text(item.id, 40) ?? `${quoteId}-IT-${order}`;
         await query(
           `insert into quote_items (
-            id, scope, quote_id, description, qty, unit, protheus_code, sb1_code, unit_cents, total_cents, sort_order
-          ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+            id, scope, quote_id, description, qty, unit, protheus_code, sb1_code, unit_cents, total_cents, sort_order,
+            cost_center, account, delivery_date, obs_interna, surplus_packaging
+          ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
           [
             internalId(scope, itemId),
             scope,
@@ -425,6 +480,11 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
             item.unitCents == null ? null : Math.round(Number(item.unitCents)),
             item.totalCents == null ? null : Math.round(Number(item.totalCents)),
             order,
+            text(item.costCenter, 40) ?? text(item.cost_center, 40),
+            text(item.account, 40) ?? text(item.contaContabil, 40),
+            text(item.deliveryDate, 40) ?? text(item.delivery_date, 40),
+            text(item.obsInterna, 240) ?? text(item.obs_interna, 240),
+            Boolean(item.surplusPackaging ?? item.surplus_packaging),
           ],
         );
       }
@@ -696,6 +756,10 @@ function mapQuotes(
       budgetSummary: String(row.budget_summary ?? ""),
       targetCents: row.target_cents == null ? null : num(row.target_cents),
       releasedAt: iso(row.released_at),
+      supplierCode: row.supplier_code ? String(row.supplier_code) : null,
+      store: row.store ? String(row.store) : null,
+      paymentTerms: row.payment_terms ? String(row.payment_terms) : null,
+      nature: row.nature ? String(row.nature) : null,
       updatedAt: iso(row.updated_at) ?? "",
       items: items.filter((item) => String(item.quote_id) === id).map((item) => mapItem(scope, item)),
       comparisons: comparisons.filter((item) => String(item.quote_id) === id).map((item) => mapComparison(scope, item)),
@@ -714,6 +778,11 @@ function mapItem(scope: Scope, row: Record<string, unknown>): QuoteItem {
     sb1Code: row.sb1_code ? String(row.sb1_code) : null,
     unitCents: row.unit_cents == null ? null : num(row.unit_cents),
     totalCents: row.total_cents == null ? null : num(row.total_cents),
+    costCenter: row.cost_center ? String(row.cost_center) : null,
+    account: row.account ? String(row.account) : null,
+    deliveryDate: row.delivery_date ? String(row.delivery_date) : null,
+    obsInterna: row.obs_interna ? String(row.obs_interna) : null,
+    surplusPackaging: bool(row.surplus_packaging),
   };
 }
 
@@ -819,6 +888,7 @@ function mapDoubt(scope: Scope, row: Record<string, unknown>): Doubt {
     question: String(row.question),
     openedAt: iso(row.opened_at) ?? "",
     status: String(row.status),
+    answer: row.answer ? String(row.answer) : null,
   };
 }
 
@@ -910,6 +980,40 @@ function alltrackValues(scope: Scope, itemId: string, row: Record<string, unknow
     Boolean(row.closed ?? row.fechado ?? row.concluido),
     now,
   ];
+}
+
+function csvDecimal(value: number, digits = 2): string {
+  return value.toFixed(digits).replace(".", ",");
+}
+
+function obsInterna(quote: Record<string, unknown>, item: Record<string, unknown>, lineCc: string): string {
+  const company = String(quote.company_id ?? "");
+  const robotics = company.includes("robotica-matriz") || company.includes("robotica-jaragua");
+  const cc2199 = lineCc.replace(/\D/g, "") === "2199" || String(quote.cost_center ?? "").replace(/\D/g, "") === "2199";
+  const project = String(quote.project ?? "").trim();
+  const surplus = item.surplus_packaging === true || item.surplus_packaging === "t" || /sobra|embalagem m[ií]nima/i.test(String(item.description ?? ""));
+  if ((robotics || cc2199) && surplus && cc2199) {
+    const prefix = project && project !== "não informado" ? project : "PROJETO";
+    return `${prefix}-ESTOQUE`;
+  }
+  let obs = item.obs_interna ? String(item.obs_interna) : project;
+  if (robotics || cc2199) obs = obs.replace(/\s*-\s*ORC\b.*$/i, "").trim();
+  if (obs.toUpperCase() === "ESTOQUE" && cc2199) {
+    const prefix = project && project !== "não informado" ? project : "PROJETO";
+    return `${prefix}-ESTOQUE`;
+  }
+  return obs;
+}
+
+function parseKpiSnapshot(payload: unknown): KpiSnapshot | null {
+  if (!payload) return null;
+  try {
+    const value = typeof payload === "string" ? (JSON.parse(payload) as unknown) : payload;
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    return value as KpiSnapshot;
+  } catch {
+    return null;
+  }
 }
 
 function moneyCents(value: unknown): number | null {

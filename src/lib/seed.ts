@@ -75,6 +75,26 @@ async function enrichDemo(scope: Scope, query: Query): Promise<void> {
      where scope = $1`,
     [scope],
   );
+  await query(
+    `insert into quotes (
+      id, scope, company_id, stage, supplier, project, cost_center, item_summary, total_cents,
+      next_action, ready_for_pc, doubt_open, budget_summary, updated_at
+    ) values ($1,$2,$3,'aguardando_orcamento','Pafer',$4,'CC-2199','Parafusos e porcas de fixação',0,'Cobrar validade da proposta',false,false,'Cotação de fixadores.',$5)
+     on conflict (id) do nothing`,
+    [id("COT-1088"), scope, id("robotica-matriz"), "Linha de solda robótica", "2026-12-10T12:00:00.000Z"],
+  );
+  await query(
+    `insert into kpi_snapshots (scope, payload, updated_at) values ($1,$2,$3)
+     on conflict (scope) do nothing`,
+    [
+      scope,
+      JSON.stringify({
+        travaEnvioCotacoes: { ativa: true, ate: "04/01/2027", motivo: "Recesso" },
+        preparoCotacoes2027: { total: 108, comFornecedorHistoricoExato: 41, semFornecedorHistoricoExato: 67 },
+      }),
+      "2026-12-22T18:00:00.000Z",
+    ],
+  );
 }
 
 async function seedIfEmpty(scope: Scope, query: Query): Promise<void> {

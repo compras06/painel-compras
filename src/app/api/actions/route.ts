@@ -31,7 +31,9 @@ export async function POST(request: Request) {
   }
 
   const draftText = typeof record.draftText === "string" ? record.draftText : undefined;
+  const answer = typeof record.answer === "string" ? record.answer : undefined;
   if (draftText && draftText.length > 4000) return badRequest("O rascunho ultrapassa 4.000 caracteres.");
+  if (answer && answer.length > 4000) return badRequest("A resposta ultrapassa 4.000 caracteres.");
   const csvKind = record.csvKind === "cadastro" ? "cadastro" : "pc";
 
   const input: ActionInput = {
@@ -40,6 +42,7 @@ export async function POST(request: Request) {
     entityId,
     draftText,
     csvKind,
+    answer,
   };
 
   try {

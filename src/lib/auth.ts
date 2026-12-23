@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { getIdentity } from "../../cursor/identity";
 import { cookieFromRequest, readSession } from "./session";
 import type { Scope } from "./types";
 import { ensureAdminUser, findUserById, type UserRole } from "./users";
@@ -25,9 +26,19 @@ export async function requireViewer(request: Request): Promise<Viewer | Response
     sub: user.id,
     role: user.role,
     simulated: false,
-    scope: "production",
+    scope: await requestScope(request),
     canWrite: user.role === "admin",
   };
+}
+
+export async function requestScope(request: Request): Promise<Scope> {
+  const forced = process.env.PAINEL_SCOPE?.trim();
+  if (forced === "preview" || forced === "production") return forced;
+  const identity = await getIdentity(request);
+  if (identity.verified && identity.stage === "preview") return "preview";
+  const host = (request.headers.get("x-forwarded-host") || request.headers.get("host") || "").toLowerCase();
+  if (host.includes("preview") || process.env.CURSOR_APP_STAGE === "preview") return "preview";
+  return "production";
 }
 
 export async function requireOwner(request: Request): Promise<Viewer | Response> {
@@ -43,6 +54,10 @@ export async function requireOwner(request: Request): Promise<Viewer | Response>
 }
 
 export async function requireSyncAccess(request: Request): Promise<Viewer | Response> {
+  return requireBiaOrOwner(request);
+}
+
+export async function requireBiaOrViewer(request: Request): Promise<Viewer | Response> {
   if (syncTokenMatches(request)) {
     return {
       name: "Bia",
@@ -50,7 +65,22 @@ export async function requireSyncAccess(request: Request): Promise<Viewer | Resp
       sub: "bia-sync",
       role: "admin",
       simulated: false,
-      scope: "production",
+      scope: await requestScope(request),
+      canWrite: false,
+    };
+  }
+  return requireViewer(request);
+}
+
+async function requireBiaOrOwner(request: Request): Promise<Viewer | Response> {
+  if (syncTokenMatches(request)) {
+    return {
+      name: "Bia",
+      email: "",
+      sub: "bia-sync",
+      role: "admin",
+      simulated: false,
+      scope: await requestScope(request),
       canWrite: true,
     };
   }

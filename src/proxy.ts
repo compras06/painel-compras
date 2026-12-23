@@ -17,6 +17,12 @@ export function proxy(request: Request) {
     if (path === "/api/sync" && request.method === "POST" && syncTokenMatches(request)) {
       return NextResponse.next();
     }
+    if (path === "/api/actions/pending" && request.method === "GET" && syncTokenMatches(request)) {
+      return NextResponse.next();
+    }
+    if (path === "/api/actions/ack" && request.method === "POST" && syncTokenMatches(request)) {
+      return NextResponse.next();
+    }
     if (!readSession(cookieFromRequest(request))) {
       return NextResponse.json({ error: "Não autenticado." }, { status: 401, headers: { "cache-control": "private, no-store" } });
     }
