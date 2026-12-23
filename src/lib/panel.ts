@@ -1,0 +1,782 @@
+import { randomUUID } from "node:crypto";
+import { sql, withTransaction } from "./db";
+import { csvSafe, formatBRL } from "./format";
+import { internalId, publicId, publicIdRequired } from "./ids";
+import { ensureSeed } from "./seed";
+import type {
+  AlltrackItem,
+  Approval,
+  ApprovalStatus,
+  Channel,
+  Company,
+  Counters,
+  Doubt,
+  HistoryEvent,
+  OrderStatus,
+  PanelState,
+  PendingAction,
+  PurchaseOrder,
+  Quote,
+  QuoteComparison,
+  QuoteItem,
+  QuoteStage,
+  Scope,
+  SyncMeta,
+} from "./types";
+
+type Actor = { name: string; sub: string };
+
+function iso(value: unknown): string | null {
+  if (!value) return null;
+  if (value instanceof Date) return value.toISOString();
+  return String(value);
+}
+
+function num(value: unknown): number {
+  return Number(value ?? 0);
+}
+
+function bool(value: unknown): boolean {
+  return value === true || value === "t" || value === "true";
+}
+
+export async function loadState(scope: Scope, viewer: { name: string; simulated: boolean }): Promise<PanelState> {
+  await ensureSeed(scope);
+  const [
+    companies,
+    quotes,
+    items,
+    comparisons,
+    approvals,
+    orders,
+    alltrack,
+    doubts,
+    history,
+    syncRows,
+  ] = await Promise.all([
+    sql<Record<string, unknown>>("select * from companies where scope = $1 order by sort_order", [scope]),
+    sql<Record<string, unknown>>("select * from quotes where scope = $1 order by id", [scope]),
+    sql<Record<string, unknown>>("select * from quote_items where scope = $1 order by sort_order", [scope]),
+    sql<Record<string, unknown>>("select * from quote_comparisons where scope = $1 order by sort_order", [scope]),
+    sql<Record<string, unknown>>("select * from approvals where scope = $1 order by updated_at desc", [scope]),
+    sql<Record<string, unknown>>("select * from orders where scope = $1 order by pc_number", [scope]),
+    sql<Record<string, unknown>>("select * from alltrack_items where scope = $1 order by code", [scope]),
+    sql<Record<string, unknown>>("select * from doubts where scope = $1 order by opened_at", [scope]),
+    sql<Record<string, unknown>>("select * from history_events where scope = $1 order by created_at desc limit 200", [scope]),
+    sql<Record<string, unknown>>("select * from sync_meta where scope = $1", [scope]),
+  ]);
+
+  const mappedQuotes = mapQuotes(scope, quotes, items, comparisons);
+  const mappedApprovals = approvals.map((row) => mapApproval(scope, row));
+  const mappedOrders = orders.map((row) => mapOrder(scope, row));
+  const mappedDoubts = doubts.map((row) => mapDoubt(scope, row));
+  const sync = mapSync(syncRows[0]);
+
+  return {
+    viewer,
+    sampleData: sync.source === "demonstracao",
+    sync,
+    counters: countActions(mappedApprovals, mappedQuotes, mappedOrders, mappedDoubts),
+    companies: companies.map((row) => mapCompany(scope, row)),
+    quotes: mappedQuotes,
+    approvals: mappedApprovals,
+    orders: mappedOrders,
+    alltrack: alltrack.map((row) => mapAlltrack(scope, row)),
+    doubts: mappedDoubts,
+    history: history.map((row) => mapHistory(scope, row)),
+  };
+}
+
+export async function listPending(scope: Scope): Promise<PendingAction[]> {
+  await ensureSeed(scope);
+  const rows = await sql<Record<string, unknown>>(
+    "select * from pending_actions where scope = $1 and status = 'pending' order by created_at",
+    [scope],
+  );
+  return rows.map((row) => ({
+    id: publicIdRequired(scope, String(row.id)),
+    actionType: String(row.action_type),
+    entityType: String(row.entity_type),
+    entityId: publicIdRequired(scope, String(row.entity_id)),
+    payload: safeJson(String(row.payload)),
+    status: String(row.status),
+    createdAt: iso(row.created_at) ?? "",
+  }));
+}
+
+export type ActionInput = {
+  type: "approve" | "refuse" | "save_edit" | "generate_csv" | "resolve_doubt";
+  entityType: "approval" | "quote" | "order" | "doubt";
+  entityId: string;
+  draftText?: string;
+  csvKind?: "pc" | "cadastro";
+};
+
+export async function applyAction(scope: Scope, actor: Actor, input: ActionInput): Promise<PanelState> {
+  await ensureSeed(scope);
+  const entityId = internalId(scope, input.entityId);
+
+  if (input.type === "save_edit" || input.type === "approve" || input.type === "refuse") {
+    if (input.entityType !== "approval") throw new Error("Ação de aprovação exige um card de aprovação.");
+    const draft = input.draftText?.trim() ?? "";
+    if (input.type !== "refuse" && draft.length === 0) throw new Error("O texto do rascunho não pode ficar vazio.");
+    if (draft.length > 4000) throw new Error("O rascunho ultrapassa 4.000 caracteres.");
+    await decideApproval(scope, actor, entityId, input.type, draft);
+  } else if (input.type === "generate_csv") {
+    if (input.entityType !== "quote") throw new Error("CSV só pode ser gerado a partir de uma cotação.");
+    await recordCsv(scope, actor, entityId, input.csvKind ?? "pc");
+  } else if (input.type === "resolve_doubt") {
+    if (input.entityType !== "doubt") throw new Error("Informe a dúvida a encerrar.");
+    await resolveDoubt(scope, actor, entityId);
+  } else {
+    throw new Error("Ação não reconhecida.");
+  }
+
+  return loadState(scope, { name: actor.name, simulated: false });
+}
+
+async function decideApproval(
+  scope: Scope,
+  actor: Actor,
+  approvalId: string,
+  type: "save_edit" | "approve" | "refuse",
+  draft: string,
+): Promise<void> {
+  const rows = await sql<Record<string, unknown>>("select * from approvals where scope = $1 and id = $2", [scope, approvalId]);
+  const current = rows[0];
+  if (!current) throw new Error("Aprovação não encontrada.");
+  if (String(current.status) !== "pendente" && type !== "save_edit") {
+    throw new Error("Esta aprovação já foi decidida.");
+  }
+  if (String(current.status) !== "pendente" && type === "save_edit") {
+    throw new Error("O rascunho só pode ser editado enquanto a aprovação estiver pendente.");
+  }
+
+  const nextText = draft || String(current.draft_text);
+  const now = new Date().toISOString();
+
+  await withTransaction(async (query) => {
+    if (type === "save_edit") {
+      await query(
+        "update approvals set draft_text = $1, updated_at = $2 where scope = $3 and id = $4",
+        [nextText, now, scope, approvalId],
+      );
+      await insertHistory(query, scope, actor, "approval", approvalId, "rascunho_salvo", "Rascunho editado e salvo.", nextText, now);
+      return;
+    }
+
+    const status: ApprovalStatus = type === "approve" ? "aprovado" : "recusado";
+    await query(
+      `update approvals
+       set draft_text = $1, final_text = $1, status = $2, decision_by = $3, decision_at = $4, updated_at = $4
+       where scope = $5 and id = $6`,
+      [nextText, status, actor.name, now, scope, approvalId],
+    );
+    const detail =
+      type === "approve"
+        ? `Aprovado por ${actor.name}. Texto final gravado e enviado para a fila.`
+        : `Recusado por ${actor.name}.`;
+    await insertHistory(query, scope, actor, "approval", approvalId, status, detail, nextText, now);
+    await query(
+      `insert into pending_actions (id, scope, action_type, entity_type, entity_id, payload, status, created_at)
+       values ($1,$2,$3,'approval',$4,$5,'pending',$6)`,
+      [
+        internalId(scope, `ACT-${randomUUID()}`),
+        scope,
+        type,
+        approvalId,
+        JSON.stringify({
+          approvalId: publicIdRequired(scope, approvalId),
+          status,
+          finalText: nextText,
+          decidedBy: actor.name,
+          decidedAt: now,
+        }),
+        now,
+      ],
+    );
+  });
+
+  if (type === "approve" || type === "refuse") {
+    await notifyWebhook({
+      type,
+      entityType: "approval",
+      entityId: publicIdRequired(scope, approvalId),
+      finalText: nextText,
+      decidedBy: actor.name,
+    });
+  }
+}
+
+async function recordCsv(scope: Scope, actor: Actor, quoteId: string, kind: "pc" | "cadastro"): Promise<void> {
+  const rows = await sql<Record<string, unknown>>("select id from quotes where scope = $1 and id = $2", [scope, quoteId]);
+  if (!rows[0]) throw new Error("Cotação não encontrada.");
+  const now = new Date().toISOString();
+  await withTransaction(async (query) => {
+    await insertHistory(
+      query,
+      scope,
+      actor,
+      "quote",
+      quoteId,
+      "csv_gerado",
+      `CSV de ${kind === "pc" ? "pedido" : "cadastro"} gerado.`,
+      null,
+      now,
+    );
+    await query(
+      `insert into pending_actions (id, scope, action_type, entity_type, entity_id, payload, status, created_at)
+       values ($1,$2,'generate_csv','quote',$3,$4,'pending',$5)`,
+      [
+        internalId(scope, `ACT-${randomUUID()}`),
+        scope,
+        quoteId,
+        JSON.stringify({ quoteId: publicIdRequired(scope, quoteId), kind }),
+        now,
+      ],
+    );
+  });
+}
+
+async function resolveDoubt(scope: Scope, actor: Actor, doubtId: string): Promise<void> {
+  const rows = await sql<Record<string, unknown>>("select * from doubts where scope = $1 and id = $2", [scope, doubtId]);
+  if (!rows[0]) throw new Error("Dúvida não encontrada.");
+  const now = new Date().toISOString();
+  await withTransaction(async (query) => {
+    await query("update doubts set status = 'resolvida' where scope = $1 and id = $2", [scope, doubtId]);
+    const quoteId = rows[0].quote_id ? String(rows[0].quote_id) : null;
+    if (quoteId) {
+      await query("update quotes set doubt_open = false, updated_at = $1 where scope = $2 and id = $3", [now, scope, quoteId]);
+    }
+    await insertHistory(query, scope, actor, "doubt", doubtId, "duvida_resolvida", "Dúvida marcada como resolvida.", null, now);
+  });
+}
+
+export async function buildCsv(scope: Scope, quoteId: string, kind: "pc" | "cadastro"): Promise<{ filename: string; body: string }> {
+  await ensureSeed(scope);
+  const id = internalId(scope, quoteId);
+  const quotes = await sql<Record<string, unknown>>("select * from quotes where scope = $1 and id = $2", [scope, id]);
+  const quote = quotes[0];
+  if (!quote) throw new Error("Cotação não encontrada.");
+  const items = await sql<Record<string, unknown>>(
+    "select * from quote_items where scope = $1 and quote_id = $2 order by sort_order",
+    [scope, id],
+  );
+  const publicQuote = publicIdRequired(scope, id);
+  const header =
+    kind === "pc"
+      ? ["FILIAL", "COTACAO", "FORNECEDOR", "CC", "PROJETO", "COD_PRODUTO", "COD_SB1", "DESCRICAO", "QTD", "UM", "PRECO", "TOTAL"]
+      : ["FILIAL", "COTACAO", "FORNECEDOR", "COD_PRODUTO", "COD_SB1", "DESCRICAO", "UM", "SITUACAO"];
+  const lines = [header.join(";")];
+  for (const item of items) {
+    const protheus = item.protheus_code ? String(item.protheus_code) : "não informado";
+    const sb1 = item.sb1_code ? String(item.sb1_code) : "não informado";
+    if (kind === "pc") {
+      lines.push(
+        [
+          csvSafe(String(quote.company_id).split(":")[1] ?? ""),
+          csvSafe(publicQuote),
+          csvSafe(String(quote.supplier)),
+          csvSafe(String(quote.cost_center)),
+          csvSafe(String(quote.project)),
+          csvSafe(protheus),
+          csvSafe(sb1),
+          csvSafe(String(item.description)),
+          csvSafe(String(item.qty)),
+          csvSafe(String(item.unit)),
+          csvSafe(item.unit_cents == null ? "não informado" : formatBRL(num(item.unit_cents))),
+          csvSafe(item.total_cents == null ? "não informado" : formatBRL(num(item.total_cents))),
+        ].join(";"),
+      );
+    } else {
+      const missing = !item.protheus_code || !item.sb1_code;
+      lines.push(
+        [
+          csvSafe(String(quote.company_id).split(":")[1] ?? ""),
+          csvSafe(publicQuote),
+          csvSafe(String(quote.supplier)),
+          csvSafe(protheus),
+          csvSafe(sb1),
+          csvSafe(String(item.description)),
+          csvSafe(String(item.unit)),
+          csvSafe(missing ? "aguardando cadastro" : "cadastrado"),
+        ].join(";"),
+      );
+    }
+  }
+  return {
+    filename: `${publicQuote}-${kind === "pc" ? "pc" : "cadastro"}.csv`,
+    body: `\uFEFF${lines.join("\r\n")}\r\n`,
+  };
+}
+
+export async function applySync(scope: Scope, actor: Actor, snapshot: Record<string, unknown>): Promise<PanelState> {
+  const source = typeof snapshot.source === "string" && snapshot.source.trim() ? snapshot.source.trim().slice(0, 80) : "bia";
+  const quotes = asArray(snapshot.quotes, 400);
+  const approvals = asArray(snapshot.approvals, 400);
+  const orders = asArray(snapshot.orders, 400);
+  const alltrack = asArray(snapshot.alltrack, 400);
+  if (!quotes || !approvals || !orders) {
+    throw new Error("O snapshot precisa trazer quotes, approvals e orders.");
+  }
+
+  await ensureSeed(scope);
+  const now = new Date().toISOString();
+
+  await withTransaction(async (query) => {
+    await query("delete from quote_items where scope = $1", [scope]);
+    await query("delete from quote_comparisons where scope = $1", [scope]);
+    await query("delete from quotes where scope = $1", [scope]);
+    await query("delete from approvals where scope = $1", [scope]);
+    await query("delete from orders where scope = $1", [scope]);
+    await query("delete from alltrack_items where scope = $1", [scope]);
+    await query("delete from doubts where scope = $1", [scope]);
+
+    const companies = await query<{ id: string }>("select id from companies where scope = $1", [scope]);
+    const companyIds = new Set(companies.map((row) => publicIdRequired(scope, row.id)));
+
+    for (const raw of quotes) {
+      const row = asObj(raw);
+      if (!row) continue;
+      const quoteId = text(row.id, 40);
+      const companyId = text(row.companyId, 40);
+      if (!quoteId || !companyId || !companyIds.has(companyId)) continue;
+      await query(
+        `insert into quotes (
+          id, scope, company_id, stage, supplier, project, cost_center, item_summary, total_cents,
+          next_action, ready_for_pc, doubt_open, doubt_since, doubt_text, budget_summary, updated_at
+        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        [
+          internalId(scope, quoteId),
+          scope,
+          internalId(scope, companyId),
+          text(row.stage, 40) ?? "aguardando_orcamento",
+          text(row.supplier, 160) ?? "não informado",
+          text(row.project, 160) ?? "não informado",
+          text(row.costCenter, 40) ?? "não informado",
+          text(row.itemSummary, 400) ?? "não informado",
+          Math.max(0, Math.round(Number(row.totalCents ?? 0))),
+          text(row.nextAction, 240) ?? "Revisar cotação",
+          Boolean(row.readyForPc),
+          Boolean(row.doubtOpen),
+          text(row.doubtSince, 40),
+          text(row.doubtText, 500),
+          text(row.budgetSummary, 1000) ?? "",
+          now,
+        ],
+      );
+      const items = asArray(row.items, 80) ?? [];
+      let order = 0;
+      for (const itemRaw of items) {
+        const item = asObj(itemRaw);
+        if (!item) continue;
+        order += 1;
+        const itemId = text(item.id, 40) ?? `${quoteId}-IT-${order}`;
+        await query(
+          `insert into quote_items (
+            id, scope, quote_id, description, qty, unit, protheus_code, sb1_code, unit_cents, total_cents, sort_order
+          ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+          [
+            internalId(scope, itemId),
+            scope,
+            internalId(scope, quoteId),
+            text(item.description, 240) ?? "não informado",
+            Number(item.qty ?? 0),
+            text(item.unit, 12) ?? "UN",
+            text(item.protheusCode, 40),
+            text(item.sb1Code, 40),
+            item.unitCents == null ? null : Math.round(Number(item.unitCents)),
+            item.totalCents == null ? null : Math.round(Number(item.totalCents)),
+            order,
+          ],
+        );
+      }
+      const comparisons = asArray(row.comparisons, 20) ?? [];
+      let cmpOrder = 0;
+      for (const cmpRaw of comparisons) {
+        const cmp = asObj(cmpRaw);
+        if (!cmp) continue;
+        cmpOrder += 1;
+        await query(
+          `insert into quote_comparisons (
+            id, scope, quote_id, supplier, total, freight, lead_time, payment, ipi, validity, brand, sort_order
+          ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+          [
+            internalId(scope, text(cmp.id, 40) ?? `${quoteId}-CMP-${cmpOrder}`),
+            scope,
+            internalId(scope, quoteId),
+            text(cmp.supplier, 160) ?? "não informado",
+            text(cmp.total, 40),
+            text(cmp.freight, 40),
+            text(cmp.leadTime, 40),
+            text(cmp.payment, 40),
+            text(cmp.ipi, 40),
+            text(cmp.validity, 40),
+            text(cmp.brand, 80),
+            cmpOrder,
+          ],
+        );
+      }
+    }
+
+    for (const raw of approvals) {
+      const row = asObj(raw);
+      if (!row) continue;
+      const approvalId = text(row.id, 40);
+      if (!approvalId) continue;
+      await query(
+        `insert into approvals (
+          id, scope, quote_id, channel, recipient, supplier, amount_cents, deadline, reason, refuse_consequence,
+          draft_text, status, decision_by, decision_at, final_text, company_id, project, cost_center, updated_at
+        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+        [
+          internalId(scope, approvalId),
+          scope,
+          text(row.quoteId, 40) ? internalId(scope, String(row.quoteId)) : null,
+          row.channel === "email" ? "email" : "whatsapp",
+          text(row.recipient, 160) ?? "não informado",
+          text(row.supplier, 160) ?? "não informado",
+          Math.max(0, Math.round(Number(row.amountCents ?? 0))),
+          text(row.deadline, 40) ?? "não informado",
+          text(row.reason, 500) ?? "não informado",
+          text(row.refuseConsequence, 500) ?? "não informado",
+          text(row.draftText, 4000) ?? "",
+          row.status === "aprovado" || row.status === "recusado" ? row.status : "pendente",
+          text(row.decisionBy, 120),
+          text(row.decisionAt, 40),
+          text(row.finalText, 4000),
+          text(row.companyId, 40) ? internalId(scope, String(row.companyId)) : null,
+          text(row.project, 160),
+          text(row.costCenter, 40),
+          now,
+        ],
+      );
+    }
+
+    for (const raw of orders) {
+      const row = asObj(raw);
+      if (!row) continue;
+      const orderId = text(row.id, 40);
+      const companyId = text(row.companyId, 40);
+      if (!orderId || !companyId || !companyIds.has(companyId)) continue;
+      const status = row.status === "bloqueado" || row.status === "emitido" ? row.status : "aguardando_emissao";
+      await query(
+        `insert into orders (
+          id, scope, quote_id, pc_number, company_id, supplier, project, cost_center, item_summary,
+          total_cents, status, block_reason, next_action, updated_at
+        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+        [
+          internalId(scope, orderId),
+          scope,
+          text(row.quoteId, 40) ? internalId(scope, String(row.quoteId)) : null,
+          text(row.pcNumber, 40) ?? orderId,
+          internalId(scope, companyId),
+          text(row.supplier, 160) ?? "não informado",
+          text(row.project, 160) ?? "não informado",
+          text(row.costCenter, 40) ?? "não informado",
+          text(row.itemSummary, 400) ?? "não informado",
+          Math.max(0, Math.round(Number(row.totalCents ?? 0))),
+          status,
+          text(row.blockReason, 400),
+          text(row.nextAction, 240) ?? "Revisar pedido",
+          now,
+        ],
+      );
+    }
+
+    for (const raw of alltrack ?? []) {
+      const row = asObj(raw);
+      if (!row) continue;
+      const itemId = text(row.id, 40);
+      if (!itemId) continue;
+      await query(
+        `insert into alltrack_items (
+          id, scope, code, description, company, project, supplier, status, note, updated_at
+        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [
+          internalId(scope, itemId),
+          scope,
+          text(row.code, 40) ?? itemId,
+          text(row.description, 240) ?? "não informado",
+          text(row.company, 80) ?? "não informado",
+          text(row.project, 160) ?? "não informado",
+          text(row.supplier, 160) ?? "não informado",
+          text(row.status, 80) ?? "não informado",
+          text(row.note, 500) ?? "",
+          now,
+        ],
+      );
+    }
+
+    const doubts = asArray(snapshot.doubts, 200) ?? [];
+    for (const raw of doubts) {
+      const row = asObj(raw);
+      if (!row) continue;
+      const doubtId = text(row.id, 40);
+      if (!doubtId) continue;
+      await query(
+        `insert into doubts (
+          id, scope, quote_id, order_id, company_id, supplier, project, cost_center, question, opened_at, status
+        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [
+          internalId(scope, doubtId),
+          scope,
+          text(row.quoteId, 40) ? internalId(scope, String(row.quoteId)) : null,
+          text(row.orderId, 40) ? internalId(scope, String(row.orderId)) : null,
+          text(row.companyId, 40) ? internalId(scope, String(row.companyId)) : null,
+          text(row.supplier, 160) ?? "não informado",
+          text(row.project, 160) ?? "não informado",
+          text(row.costCenter, 40) ?? "não informado",
+          text(row.question, 500) ?? "não informado",
+          text(row.openedAt, 40) ?? now,
+          row.status === "resolvida" ? "resolvida" : "aberta",
+        ],
+      );
+    }
+
+    await query(
+      `insert into sync_meta (scope, last_sync_at, source, status, message)
+       values ($1,$2,$3,'sincronizado',$4)
+       on conflict (scope) do update set last_sync_at = excluded.last_sync_at, source = excluded.source, status = excluded.status, message = excluded.message`,
+      [scope, now, source, `Snapshot recebido de ${source}.`],
+    );
+    await insertHistory(query, scope, actor, "sync", "painel", "sync", `Snapshot atualizado por ${source}.`, null, now);
+  });
+
+  return loadState(scope, { name: actor.name, simulated: false });
+}
+
+async function insertHistory(
+  query: typeof sql,
+  scope: Scope,
+  actor: Actor,
+  entityType: string,
+  entityId: string,
+  action: string,
+  detail: string,
+  finalText: string | null,
+  createdAt: string,
+): Promise<void> {
+  await query(
+    `insert into history_events (
+      id, scope, entity_type, entity_id, action, actor_name, actor_sub, detail, final_text, created_at
+    ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+    [internalId(scope, `HIS-${randomUUID()}`), scope, entityType, entityId, action, actor.name, actor.sub, detail, finalText, createdAt],
+  );
+}
+
+async function notifyWebhook(payload: Record<string, unknown>): Promise<void> {
+  const url = process.env.BIA_WEBHOOK_URL?.trim() ?? "";
+  if (!url.startsWith("https://")) return;
+  try {
+    await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(4000),
+    });
+  } catch {
+    // A decisão já foi gravada. A fila pendente continua disponível para a rotina.
+  }
+}
+
+function countActions(approvals: Approval[], quotes: Quote[], orders: PurchaseOrder[], doubts: Doubt[]): Counters {
+  const pending = approvals.filter((item) => item.status === "pendente").length;
+  const ready = quotes.filter((item) => item.readyForPc).length;
+  const openDoubts = doubts.filter((item) => item.status === "aberta" && Date.now() - new Date(item.openedAt).getTime() > 48 * 36e5);
+  const keys = new Set<string>();
+  for (const item of approvals.filter((approval) => approval.status === "pendente")) keys.add(`a:${item.id}`);
+  for (const item of quotes.filter((quote) => quote.readyForPc)) keys.add(`q:${item.id}`);
+  for (const item of orders.filter((order) => order.status === "bloqueado")) keys.add(`o:${item.id}`);
+  for (const item of openDoubts) keys.add(`d:${item.id}`);
+  return {
+    paraDecidir: keys.size,
+    aprovacoes: pending,
+    prontosPc: ready,
+    duvidas48h: openDoubts.length,
+  };
+}
+
+function mapCompany(scope: Scope, row: Record<string, unknown>): Company {
+  return { id: publicIdRequired(scope, String(row.id)), name: String(row.name), sortOrder: num(row.sort_order) };
+}
+
+function mapQuotes(
+  scope: Scope,
+  quotes: Record<string, unknown>[],
+  items: Record<string, unknown>[],
+  comparisons: Record<string, unknown>[],
+): Quote[] {
+  return quotes.map((row) => {
+    const id = String(row.id);
+    return {
+      id: publicIdRequired(scope, id),
+      companyId: publicIdRequired(scope, String(row.company_id)),
+      stage: String(row.stage) as QuoteStage,
+      supplier: String(row.supplier),
+      project: String(row.project),
+      costCenter: String(row.cost_center),
+      itemSummary: String(row.item_summary),
+      totalCents: num(row.total_cents),
+      nextAction: String(row.next_action),
+      readyForPc: bool(row.ready_for_pc),
+      doubtOpen: bool(row.doubt_open),
+      doubtSince: iso(row.doubt_since),
+      doubtText: row.doubt_text ? String(row.doubt_text) : null,
+      budgetSummary: String(row.budget_summary ?? ""),
+      updatedAt: iso(row.updated_at) ?? "",
+      items: items.filter((item) => String(item.quote_id) === id).map((item) => mapItem(scope, item)),
+      comparisons: comparisons.filter((item) => String(item.quote_id) === id).map((item) => mapComparison(scope, item)),
+    };
+  });
+}
+
+function mapItem(scope: Scope, row: Record<string, unknown>): QuoteItem {
+  return {
+    id: publicIdRequired(scope, String(row.id)),
+    quoteId: publicIdRequired(scope, String(row.quote_id)),
+    description: String(row.description),
+    qty: num(row.qty),
+    unit: String(row.unit),
+    protheusCode: row.protheus_code ? String(row.protheus_code) : null,
+    sb1Code: row.sb1_code ? String(row.sb1_code) : null,
+    unitCents: row.unit_cents == null ? null : num(row.unit_cents),
+    totalCents: row.total_cents == null ? null : num(row.total_cents),
+  };
+}
+
+function mapComparison(scope: Scope, row: Record<string, unknown>): QuoteComparison {
+  return {
+    id: publicIdRequired(scope, String(row.id)),
+    quoteId: publicIdRequired(scope, String(row.quote_id)),
+    supplier: String(row.supplier),
+    total: row.total ? String(row.total) : null,
+    freight: row.freight ? String(row.freight) : null,
+    leadTime: row.lead_time ? String(row.lead_time) : null,
+    payment: row.payment ? String(row.payment) : null,
+    ipi: row.ipi ? String(row.ipi) : null,
+    validity: row.validity ? String(row.validity) : null,
+    brand: row.brand ? String(row.brand) : null,
+  };
+}
+
+function mapApproval(scope: Scope, row: Record<string, unknown>): Approval {
+  return {
+    id: publicIdRequired(scope, String(row.id)),
+    quoteId: publicId(scope, row.quote_id ? String(row.quote_id) : null),
+    channel: (row.channel === "email" ? "email" : "whatsapp") as Channel,
+    recipient: String(row.recipient),
+    supplier: String(row.supplier),
+    amountCents: num(row.amount_cents),
+    deadline: String(row.deadline),
+    reason: String(row.reason),
+    refuseConsequence: String(row.refuse_consequence),
+    draftText: String(row.draft_text),
+    status: String(row.status) as ApprovalStatus,
+    decisionBy: row.decision_by ? String(row.decision_by) : null,
+    decisionAt: iso(row.decision_at),
+    finalText: row.final_text ? String(row.final_text) : null,
+    companyId: publicId(scope, row.company_id ? String(row.company_id) : null),
+    project: row.project ? String(row.project) : null,
+    costCenter: row.cost_center ? String(row.cost_center) : null,
+    updatedAt: iso(row.updated_at) ?? "",
+  };
+}
+
+function mapOrder(scope: Scope, row: Record<string, unknown>): PurchaseOrder {
+  return {
+    id: publicIdRequired(scope, String(row.id)),
+    quoteId: publicId(scope, row.quote_id ? String(row.quote_id) : null),
+    pcNumber: String(row.pc_number),
+    companyId: publicIdRequired(scope, String(row.company_id)),
+    supplier: String(row.supplier),
+    project: String(row.project),
+    costCenter: String(row.cost_center),
+    itemSummary: String(row.item_summary),
+    totalCents: num(row.total_cents),
+    status: String(row.status) as OrderStatus,
+    blockReason: row.block_reason ? String(row.block_reason) : null,
+    nextAction: String(row.next_action),
+    updatedAt: iso(row.updated_at) ?? "",
+  };
+}
+
+function mapAlltrack(scope: Scope, row: Record<string, unknown>): AlltrackItem {
+  return {
+    id: publicIdRequired(scope, String(row.id)),
+    code: String(row.code),
+    description: String(row.description),
+    company: String(row.company),
+    project: String(row.project),
+    supplier: String(row.supplier),
+    status: String(row.status),
+    note: String(row.note),
+    updatedAt: iso(row.updated_at) ?? "",
+  };
+}
+
+function mapDoubt(scope: Scope, row: Record<string, unknown>): Doubt {
+  return {
+    id: publicIdRequired(scope, String(row.id)),
+    quoteId: publicId(scope, row.quote_id ? String(row.quote_id) : null),
+    orderId: publicId(scope, row.order_id ? String(row.order_id) : null),
+    companyId: publicId(scope, row.company_id ? String(row.company_id) : null),
+    supplier: String(row.supplier),
+    project: String(row.project),
+    costCenter: String(row.cost_center),
+    question: String(row.question),
+    openedAt: iso(row.opened_at) ?? "",
+    status: String(row.status),
+  };
+}
+
+function mapHistory(scope: Scope, row: Record<string, unknown>): HistoryEvent {
+  return {
+    id: publicIdRequired(scope, String(row.id)),
+    entityType: String(row.entity_type),
+    entityId: publicIdRequired(scope, String(row.entity_id)),
+    action: String(row.action),
+    actorName: String(row.actor_name),
+    actorSub: String(row.actor_sub),
+    detail: String(row.detail),
+    finalText: row.final_text ? String(row.final_text) : null,
+    createdAt: iso(row.created_at) ?? "",
+  };
+}
+
+function mapSync(row: Record<string, unknown> | undefined): SyncMeta {
+  if (!row) {
+    return { lastSyncAt: null, source: "demonstracao", status: "amostra", message: "Dados de demonstração." };
+  }
+  return {
+    lastSyncAt: iso(row.last_sync_at),
+    source: String(row.source),
+    status: String(row.status),
+    message: String(row.message),
+  };
+}
+
+function safeJson(value: string): unknown {
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return value;
+  }
+}
+
+function asArray(value: unknown, max: number): unknown[] | null {
+  if (!Array.isArray(value) || value.length > max) return null;
+  return value;
+}
+
+function asObj(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+function text(value: unknown, max: number): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  return trimmed.slice(0, max);
+}
