@@ -158,9 +158,6 @@ export function urgentQueue(state: PanelState, now = new Date()): UrgentItem[] {
   for (const { quote, deadline } of quotesDueToday(state, now)) {
     items.push({ kind: "quote", id: quote.id, quote, deadline });
   }
-  for (const order of blockedOrders(state)) {
-    items.push({ kind: "order", id: order.id, order });
-  }
   for (const doubt of staleDoubts(state)) {
     items.push({ kind: "doubt", id: doubt.id, doubt });
   }

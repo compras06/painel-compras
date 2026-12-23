@@ -1,6 +1,6 @@
 import { isOlderThan48h } from "./format";
 import { alltrackNeedsAction } from "./home";
-import { approvalCardTitle, type HistoryEvent, type PanelState, type PurchaseOrder } from "./types";
+import { approvalCardTitle, formatBlockReason, type HistoryEvent, type PanelState, type PurchaseOrder } from "./types";
 
 export type DrillItem = {
   id: string;
@@ -197,7 +197,7 @@ function bottleneckKpi(state: PanelState): KpiCard {
     ...blocked.map((order) => ({
       id: order.id,
       title: order.pcNumber,
-      detail: order.blockReason ?? "PC bloqueado",
+      detail: formatBlockReason(order.blockReason, order.updatedAt) ?? "PC bloqueado",
       orderId: order.id,
     })),
     ...stalled.map((quote) => ({

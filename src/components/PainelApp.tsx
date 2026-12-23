@@ -16,6 +16,7 @@ import {
   STATUS_LABEL,
   approvalCardBody,
   approvalCardTitle,
+  formatBlockReason,
   isBlankField,
   missingField,
   type Approval,
@@ -27,7 +28,7 @@ import {
 type Section = "inicio" | "indicadores" | "decidir" | "aprovacoes" | "cotacoes" | "pedidos" | "alltrack" | "historico";
 type QuoteView = "cards" | "tabela" | "fornecedor";
 type DrawerTab = "resumo" | "comparativo" | "arquivos" | "historico";
-type ListFilter = "precisa" | "pendentes" | "prontas" | "pendentes_pc" | "prazos" | "acao" | null;
+type ListFilter = "precisa" | "pendentes" | "prontas" | "pendentes_pc" | "bloqueados" | "prazos" | "acao" | null;
 
 const NAV: { id: Section; label: string; short: string }[] = [
   { id: "inicio", label: "Início", short: "Início" },
@@ -259,6 +260,12 @@ export function PainelApp() {
     if (target.kind === "pedidos") {
       setSection("pedidos");
       setListFilter("pendentes_pc");
+      setCompanyFilter(null);
+      return;
+    }
+    if (target.kind === "bloqueados") {
+      setSection("pedidos");
+      setListFilter("bloqueados");
       setCompanyFilter(null);
       return;
     }
@@ -599,6 +606,7 @@ export function PainelApp() {
               companyName={companyName}
               onOpen={openDrawer}
               pendingOnly={listFilter === "pendentes_pc"}
+              blockedOnly={listFilter === "bloqueados"}
               onClearFilter={() => setListFilter(null)}
             />
           ) : null}
@@ -1225,6 +1233,7 @@ function OrdersView({
   companyName,
   onOpen,
   pendingOnly,
+  blockedOnly,
   onClearFilter,
 }: {
   orders: PurchaseOrder[];
@@ -1232,17 +1241,20 @@ function OrdersView({
   companyName: (id: string | null) => string;
   onOpen: (target: DrawerTarget) => void;
   pendingOnly: boolean;
+  blockedOnly: boolean;
   onClearFilter: () => void;
 }) {
   const visible = orders.filter(
     (order) =>
       (!pendingOnly || order.status === "bloqueado" || order.status === "aguardando_emissao") &&
+      (!blockedOnly || order.status === "bloqueado") &&
       matchesQuery(`${order.pcNumber} ${order.supplier} ${order.project} ${order.costCenter} ${order.itemSummary}`, query),
   );
   return (
     <div className="space-y-3">
       <SectionTitle title="Pedidos / PCs" detail="Bloqueios, emissões pendentes e pedidos já enviados." />
       {pendingOnly ? <FilterBanner label="Mostrando PCs bloqueados e pendentes de emissão." onClear={onClearFilter} /> : null}
+      {blockedOnly ? <FilterBanner label="Mostrando só PCs bloqueados." onClear={onClearFilter} /> : null}
       <div className="grid gap-3 lg:grid-cols-2">
         {visible.map((order) => (
           <OrderCard key={order.id} order={order} company={companyName(order.companyId)} onOpen={() => onOpen({ kind: "order", id: order.id })} />
@@ -1273,7 +1285,9 @@ function OrderCard({ order, company, onOpen }: { order: PurchaseOrder; company: 
         {company} · {order.costCenter} · {order.project}
       </p>
       <p className="mt-2 text-sm font-medium">{formatBRL(order.totalCents)}</p>
-      {order.blockReason ? <p className="mt-2 text-sm text-[var(--rose)]">{order.blockReason}</p> : null}
+      {formatBlockReason(order.blockReason, order.updatedAt) ? (
+        <p className="mt-2 text-sm text-[var(--rose)]">{formatBlockReason(order.blockReason, order.updatedAt)}</p>
+      ) : null}
       <p className="mt-2 text-sm text-[var(--muted)]">{order.nextAction}</p>
     </button>
   );
@@ -1502,7 +1516,9 @@ function DetailDrawer({
                 <div className="space-y-2 text-sm">
                   <p>{order.itemSummary}</p>
                   <p>{formatBRL(order.totalCents)}</p>
-                  {order.blockReason ? <p className="text-[var(--rose)]">{order.blockReason}</p> : null}
+                  {formatBlockReason(order.blockReason, order.updatedAt) ? (
+                    <p className="text-[var(--rose)]">{formatBlockReason(order.blockReason, order.updatedAt)}</p>
+                  ) : null}
                 </div>
               ) : null}
               {quote ? (

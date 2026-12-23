@@ -238,6 +238,19 @@ export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   emitido: "Emitido",
 };
 
+export function formatBlockReason(reason: string | null | undefined, updatedAt?: string | null, now = Date.now()): string | null {
+  if (reason == null) return null;
+  const trimmed = reason.trim();
+  if (!trimmed) return null;
+  const blankApprover = /\b(a confirmar|não informado|nao informado|-)\b/i.test(trimmed);
+  const waiting = /aguarda aprova[cç][aã]o/i.test(trimmed) || /de a confirmar/i.test(trimmed);
+  if (waiting && (blankApprover || /de a confirmar/i.test(trimmed))) {
+    const days = updatedAt ? Math.max(0, Math.floor((now - new Date(updatedAt).getTime()) / 86_400_000)) : null;
+    return days == null || Number.isNaN(days) ? "Aguarda aprovação" : `Aguarda aprovação (${days} d)`;
+  }
+  return trimmed.replace(/\s+de a confirmar/gi, "").replace(/\s{2,}/g, " ").trim();
+}
+
 export function isBlankField(value: string | null | undefined): boolean {
   if (value == null) return true;
   const trimmed = value.trim().toLowerCase();

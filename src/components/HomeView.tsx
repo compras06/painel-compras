@@ -25,6 +25,7 @@ export type HomeTarget =
   | { kind: "pedidos" }
   | { kind: "prazos" }
   | { kind: "alltrack" }
+  | { kind: "bloqueados" }
   | { kind: "empresa"; companyId: string }
   | { kind: "historico" };
 
@@ -129,11 +130,23 @@ export function HomeView({
         ))}
       </section>
 
+      {blocked.length > 0 ? (
+        <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm">
+          <p>
+            {blocked.length} {blocked.length === 1 ? "PC bloqueado" : "PCs bloqueados"}
+            {oldestBlockedDays(blocked) != null ? ` · o mais antigo há ${oldestBlockedDays(blocked)} d` : ""}
+          </p>
+          <button type="button" className="text-[var(--blue)]" onClick={() => onNavigate({ kind: "bloqueados" })}>
+            Ver em Pedidos
+          </button>
+        </section>
+      ) : null}
+
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.85fr)_minmax(16rem,1fr)]">
         <section className="space-y-3">
           <div>
             <h3 className="text-sm font-semibold">Precisa de você agora</h3>
-            <p className="mt-1 text-xs text-[var(--muted)]">Aprovações, prazos de hoje, PCs bloqueados e dúvidas paradas.</p>
+            <p className="mt-1 text-xs text-[var(--muted)]">Aprovações, prazos de hoje e dúvidas paradas.</p>
           </div>
           {queue.length === 0 ? (
             <p className="rounded-xl border border-dashed border-[var(--border)] px-4 py-6 text-sm text-[var(--muted)]">
@@ -260,6 +273,12 @@ export function HomeView({
   );
 }
 
+function oldestBlockedDays(orders: { updatedAt: string }[]): number | null {
+  const stamps = orders.map((order) => new Date(order.updatedAt).getTime()).filter((value) => !Number.isNaN(value));
+  if (stamps.length === 0) return null;
+  return Math.max(0, Math.floor((Date.now() - Math.min(...stamps)) / 86_400_000));
+}
+
 function KpiNotice({ state }: { state: PanelState }) {
   const snapshot = state.kpiSnapshot;
   if (!snapshot) return null;
@@ -363,32 +382,7 @@ function UrgentCard({
     );
   }
 
-  if (item.kind === "order") {
-    return (
-      <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <p className="text-sm font-medium">{item.order.pcNumber}</p>
-            <p className="mt-1 text-xs text-[var(--muted)]">
-              {item.order.supplier} · {companyName(item.order.companyId)}
-            </p>
-          </div>
-          <span className="flex items-center gap-1.5 text-[11px] text-[var(--muted)]">
-            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-[var(--rose)]" />
-            Bloqueado
-          </span>
-        </div>
-        {item.order.blockReason ? <p className="mt-2 text-sm text-zinc-300">{item.order.blockReason}</p> : null}
-        <button
-          type="button"
-          className="mt-3 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm"
-          onClick={() => onOpen({ kind: "order", id: item.order.id })}
-        >
-          Abrir detalhe
-        </button>
-      </article>
-    );
-  }
+  if (item.kind === "order") return null;
 
   return (
     <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
