@@ -18,7 +18,7 @@ export async function requireViewer(request: Request): Promise<Viewer | Response
   const session = readSession(cookieFromRequest(request));
   if (!session) return unauthorized();
   const user = await findUserById(session.uid);
-  if (!user || !user.active) return unauthorized();
+  if (!user || !user.active || user.sessionVersion !== session.sv) return unauthorized();
   return {
     name: user.name,
     email: user.email,

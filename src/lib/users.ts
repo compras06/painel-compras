@@ -1,7 +1,7 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { sql } from "./db";
 import { hashPassword, verifyPassword } from "./password";
-import { adminEmail, adminPasswordConfigured } from "./session";
+import { adminEmail } from "./session";
 
 export type UserRole = "admin" | "viewer";
 
@@ -11,6 +11,7 @@ export type AppUser = {
   email: string;
   role: UserRole;
   active: boolean;
+  sessionVersion: number;
   createdAt: string;
   updatedAt: string;
   lastLoginAt: string | null;
@@ -28,10 +29,12 @@ export async function ensureAuthSchema(): Promise<void> {
     password_hash text not null,
     role text not null,
     active boolean not null default true,
+    session_version integer not null default 1,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
     last_login_at timestamptz
   )`);
+  await sql("alter table users add column if not exists session_version integer not null default 1");
 }
 
 export async function ensureAdminUser(): Promise<void> {
@@ -42,24 +45,17 @@ export async function ensureAdminUser(): Promise<void> {
   await boot.painelAdminReady;
 }
 
-async function bootstrapAdmin(): Promise<void> {
+export async function bootstrapAdmin(): Promise<void> {
   await ensureAuthSchema();
-  if (!adminPasswordConfigured()) return;
   const email = adminEmail();
-  const password = process.env.PAINEL_ADMIN_PASSWORD!.trim();
   const existing = await findUserByEmail(email);
+  if (existing) return;
+  const password = process.env.PAINEL_ADMIN_PASSWORD?.trim() || randomBytes(24).toString("hex");
   const now = new Date().toISOString();
-  if (!existing) {
-    await sql(
-      `insert into users (id, name, email, password_hash, role, active, created_at, updated_at)
-       values ($1,$2,$3,$4,'admin', true, $5, $5)`,
-      [`usr-${randomUUID()}`, "Admin Compras", email, hashPassword(password), now],
-    );
-    return;
-  }
   await sql(
-    `update users set password_hash = $1, role = 'admin', active = true, updated_at = $2 where id = $3`,
-    [hashPassword(password), now, existing.id],
+    `insert into users (id, name, email, password_hash, role, active, session_version, created_at, updated_at)
+     values ($1,$2,$3,$4,'admin', true, 1, $5, $5)`,
+    [`usr-${randomUUID()}`, "Admin Compras", email, hashPassword(password), now],
   );
 }
 
@@ -93,9 +89,9 @@ export async function createUser(input: {
   const now = new Date().toISOString();
   const id = `usr-${randomUUID()}`;
   await sql(
-    `insert into users (id, name, email, password_hash, role, active, created_at, updated_at)
-     values ($1,$2,$3,$4,$5,true,$6,$6)`,
-    [id, input.name.trim(), email, hashPassword(input.password), input.role, now],
+    `insert into users (id, name, email, password_hash, role, active, session_version, created_at, updated_at)
+     values ($1,$2,$3,$4,$5,true,1,$6,$6)`,
+    [id, input.name.trim(), email, hashPassword(input.password.trim()), input.role, now],
   );
   const created = await findUserById(id);
   if (!created) throw new Error("Não foi possível criar o usuário.");
@@ -113,7 +109,10 @@ export async function updateUser(
   }
   const now = new Date().toISOString();
   if (patch.password) {
-    await sql("update users set password_hash = $1, updated_at = $2 where id = $3", [hashPassword(patch.password), now, id]);
+    await sql(
+      "update users set password_hash = $1, session_version = session_version + 1, updated_at = $2 where id = $3",
+      [hashPassword(patch.password.trim()), now, id],
+    );
   }
   if (typeof patch.active === "boolean") {
     await sql("update users set active = $1, updated_at = $2 where id = $3", [patch.active, now, id]);
@@ -139,14 +138,33 @@ export async function deleteUser(id: string): Promise<void> {
   await sql("delete from users where id = $1", [id]);
 }
 
+export async function bumpSessionVersion(id: string): Promise<void> {
+  await sql("update users set session_version = session_version + 1, updated_at = $1 where id = $2", [
+    new Date().toISOString(),
+    id,
+  ]);
+}
+
 export async function authenticate(email: string, password: string): Promise<AppUser | null> {
   await ensureAdminUser();
-  const user = await findUserByEmail(email);
+  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedPassword = password.trim();
+  const user = await findUserByEmail(normalizedEmail);
   if (!user || !user.active) return null;
-  if (!verifyPassword(password, user.passwordHash)) return null;
+  const hashOk = verifyPassword(normalizedPassword, user.passwordHash);
+  const envPassword = process.env.PAINEL_ADMIN_PASSWORD?.trim() ?? "";
+  const envOk = user.email === adminEmail() && envPassword !== "" && secretsEqual(normalizedPassword, envPassword);
+  if (!hashOk && !envOk) return null;
   const now = new Date().toISOString();
   await sql("update users set last_login_at = $1, updated_at = $1 where id = $2", [now, user.id]);
-  return { ...user, lastLoginAt: now };
+  const fresh = await findUserById(user.id);
+  return fresh ? { ...fresh, lastLoginAt: now } : null;
+}
+
+function secretsEqual(left: string, right: string): boolean {
+  const a = createHash("sha256").update(left).digest();
+  const b = createHash("sha256").update(right).digest();
+  return timingSafeEqual(a, b);
 }
 
 function mapUser(row: UserRow, withHash: true): AppUser & { passwordHash: string };
@@ -158,6 +176,7 @@ function mapUser(row: UserRow, withHash: boolean): AppUser | (AppUser & { passwo
     email: String(row.email),
     role: row.role === "admin" ? "admin" : "viewer",
     active: row.active === true || row.active === "t" || row.active === "true",
+    sessionVersion: Number(row.session_version ?? 1),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
     lastLoginAt: row.last_login_at ? String(row.last_login_at) : null,

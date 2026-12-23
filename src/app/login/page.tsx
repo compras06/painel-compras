@@ -15,13 +15,33 @@ export default function LoginPage() {
         if (response.status === 503) {
           const data = (await response.json()) as { error?: string };
           setLocked(true);
-          setError(data.error || "O dono precisa configurar PAINEL_ADMIN_PASSWORD nos Secrets do app.");
+          setError(data.error || "O dono precisa configurar SESSION_SECRET nos Secrets do app.");
           return;
         }
         if (response.ok) window.location.href = "/";
       })
       .catch(() => undefined);
   }, []);
+
+  async function enterWithGrokBot() {
+    if (locked) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/auth/cursor-sso", { method: "POST" });
+      if (response.status === 401) {
+        setError("Use e-mail e senha para entrar.");
+        return;
+      }
+      const data = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(data.error || "Não foi possível entrar com a conta Grok Bot.");
+      window.location.href = "/";
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Use e-mail e senha para entrar.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -37,7 +57,7 @@ export default function LoginPage() {
       const data = (await response.json()) as { error?: string };
       if (response.status === 503) {
         setLocked(true);
-        setError(data.error || "O dono precisa configurar PAINEL_ADMIN_PASSWORD nos Secrets do app.");
+        setError(data.error || "O dono precisa configurar SESSION_SECRET nos Secrets do app.");
         return;
       }
       if (!response.ok) throw new Error(data.error || "E-mail ou senha inválidos");
@@ -57,7 +77,7 @@ export default function LoginPage() {
         <p className="mt-2 text-sm text-[var(--muted)]">Entre com seu e-mail e senha.</p>
         {locked ? (
           <p className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-[var(--amber)]">
-            O dono precisa configurar PAINEL_ADMIN_PASSWORD nos Secrets do app. O login permanece bloqueado até isso.
+            O dono precisa configurar SESSION_SECRET nos Secrets do app. O login permanece bloqueado até isso.
           </p>
         ) : null}
         <label className="mt-4 block text-xs text-[var(--muted)]" htmlFor="email">
@@ -91,6 +111,14 @@ export default function LoginPage() {
           className="mt-4 w-full rounded-lg bg-white px-3 py-2 text-sm font-medium text-zinc-950 disabled:opacity-60"
         >
           Entrar
+        </button>
+        <button
+          type="button"
+          disabled={locked || busy}
+          onClick={() => void enterWithGrokBot()}
+          className="mt-3 w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm disabled:opacity-60"
+        >
+          Entrar com conta Grok Bot (Admin)
         </button>
       </form>
     </main>

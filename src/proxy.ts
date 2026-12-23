@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { cookieFromRequest, readSession } from "@/lib/session";
 import { syncTokenMatches } from "@/lib/auth";
 
-const PUBLIC_API = new Set(["/api/auth/login", "/api/auth/logout", "/api/auth/me"]);
+const PUBLIC_API = new Set(["/api/auth/login", "/api/auth/logout", "/api/auth/me", "/api/auth/cursor-sso"]);
 
 export function proxy(request: Request) {
   const url = new URL(request.url);

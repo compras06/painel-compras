@@ -6,6 +6,7 @@ const MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
 export type SessionPayload = {
   uid: string;
   exp: number;
+  sv: number;
 };
 
 export function sessionSecret(): string {
@@ -20,10 +21,14 @@ export function adminPasswordConfigured(): boolean {
   return (process.env.PAINEL_ADMIN_PASSWORD?.trim() ?? "") !== "" && sessionSecret() !== "";
 }
 
-export function signSession(uid: string, now = Date.now()): string | null {
+export function sessionReady(): boolean {
+  return sessionSecret() !== "";
+}
+
+export function signSession(uid: string, sessionVersion: number, now = Date.now()): string | null {
   const secret = sessionSecret();
   if (!secret) return null;
-  const payload: SessionPayload = { uid, exp: now + MAX_AGE_SECONDS * 1000 };
+  const payload: SessionPayload = { uid, exp: now + MAX_AGE_SECONDS * 1000, sv: sessionVersion };
   const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
   const signature = createHmac("sha256", secret).update(body).digest("base64url");
   return `${body}.${signature}`;
@@ -41,6 +46,7 @@ export function readSession(token: string | undefined, now = Date.now()): Sessio
   try {
     const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as SessionPayload;
     if (!payload.uid || typeof payload.exp !== "number" || payload.exp <= now) return null;
+    if (typeof payload.sv !== "number") return null;
     return payload;
   } catch {
     return null;
