@@ -780,7 +780,6 @@ function countActions(approvals: Approval[], quotes: Quote[], orders: PurchaseOr
   const openDoubts = doubts.filter((item) => item.status === "aberta" && Date.now() - new Date(item.openedAt).getTime() > 48 * 36e5);
   const keys = new Set<string>();
   for (const item of approvals.filter((approval) => approval.status === "pendente")) keys.add(`a:${item.id}`);
-  for (const item of quotes.filter((quote) => quote.readyForPc)) keys.add(`q:${item.id}`);
   for (const item of orders.filter((order) => order.status === "bloqueado")) keys.add(`o:${item.id}`);
   for (const item of openDoubts) keys.add(`d:${item.id}`);
   return {

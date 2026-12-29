@@ -125,7 +125,7 @@ export function HomeView({
               ) : null}
               {kpi.label}
             </span>
-            <span className="mt-2 block text-2xl font-semibold text-white">{kpi.value}</span>
+            <span className="mt-2 block text-2xl font-semibold text-[var(--text)]">{kpi.value}</span>
           </button>
         ))}
       </section>
@@ -354,13 +354,13 @@ function UrgentCard({
           </div>
           {approval.amountCents ? <span className="text-sm">{formatBRL(approval.amountCents)}</span> : null}
         </div>
-        {body ? <p className="mt-2 text-sm leading-6 text-zinc-300">{body}</p> : null}
+        {body ? <p className="mt-2 text-sm leading-6 text-[var(--text)]">{body}</p> : null}
         <div className="mt-3 flex flex-wrap gap-2">
           {canWrite ? (
             <button
               type="button"
               disabled={busy}
-              className="rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-zinc-950 disabled:opacity-60"
+              className="rounded-lg bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-white disabled:opacity-60"
               onClick={() =>
                 onAction({ type: "approve", entityType: "approval", entityId: approval.id, draftText: draft }, approval.id)
               }

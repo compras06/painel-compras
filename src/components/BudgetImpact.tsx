@@ -31,9 +31,9 @@ export function BudgetImpactCard({
         {impact.project}
         {impact.costCenter ? ` · ${impact.costCenter}` : ""} · só informa, não bloqueia aprovação nem CSV.
       </p>
-      <div className="mt-3 h-2 overflow-hidden rounded-full bg-zinc-800">
+      <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--surface-2)]">
         <div className="flex h-full">
-          <span className="bg-zinc-400" style={{ width: `${spentPct}%` }} />
+          <span className="bg-[var(--muted)]" style={{ width: `${spentPct}%` }} />
           <span className={impact.over ? "bg-[var(--rose)]" : "bg-[var(--amber)]"} style={{ width: `${thisPct}%` }} />
         </div>
       </div>
