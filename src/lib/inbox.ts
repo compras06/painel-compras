@@ -69,8 +69,8 @@ export function buildInbox(state: PanelState): InboxItem[] {
     items.push({
       id: `d:${doubt.id}`,
       kind: "responder",
-      title: publicLabel(doubt.supplier, humanSummary(doubt.question) ?? "Dúvida aberta"),
-      detail: humanSummary(doubt.question),
+      title: publicLabel(doubt.title, publicLabel(doubt.supplier, humanSummary(doubt.question) ?? "Dúvida aberta")),
+      detail: doubt.title ? humanSummary(doubt.question) : null,
       meta: late ? "aberta há mais de 48 horas" : null,
       amountCents: 0,
       late,

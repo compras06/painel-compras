@@ -9,7 +9,7 @@ import { IndicadoresView } from "@/components/IndicadoresView";
 import { UsersPanel } from "@/components/UsersPanel";
 import { Badge, Button, CompanyDot, Empty, Segmented } from "@/components/ui";
 import { formatBRL, formatDateTime } from "@/lib/format";
-import { formatDay, hideInternalIds, humanSummary, publicLabel, relativeAndAbsolute } from "@/lib/copy";
+import { cleanHistoryDetail, formatDay, humanSummary, publicLabel, relativeAndAbsolute } from "@/lib/copy";
 import { alltrackNeedsAction } from "@/lib/home";
 import { blockedOrders, todayKpis } from "@/lib/inbox";
 import { matchesQuery, searchPanel, type SearchHit } from "@/lib/search";
@@ -546,7 +546,7 @@ function OrdersView({
         <Empty title="Nenhum pedido nesta visão" detail="Os PCs sincronizados aparecem aqui." />
       ) : (
         <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
-          <table className="hidden w-full text-left text-[13px] md:table">
+          <table className="hidden w-full table-fixed text-left text-[13px] md:table">
             <thead className="bg-[var(--surface-2)] text-[11px] uppercase tracking-wide text-[var(--muted)]">
               <tr>
                 {["PC", "Fornecedor", "Empresa", "Projeto", "Valor", "Status"].map((column) => (
@@ -560,17 +560,17 @@ function OrdersView({
               {visible.map((order) => (
                 <tr key={order.id} className="cursor-pointer border-t border-[var(--border)] hover:bg-[var(--surface-2)]" onClick={() => onOpen({ kind: "order", id: order.id })}>
                   <td className="px-3 py-2 font-medium">{order.pcNumber}</td>
-                  <td className="px-3 py-2">{publicLabel(order.supplier, "Fornecedor")}</td>
-                  <td className="px-3 py-2">
-                    <span className="inline-flex items-center gap-1.5">
+                  <td className="truncate px-3 py-2" title={order.supplier}>{publicLabel(order.supplier, "Fornecedor")}</td>
+                  <td className="truncate px-3 py-2">
+                    <span className="inline-flex max-w-full items-center gap-1.5">
                       <CompanyDot name={companyName(order.companyId)} />
-                      {companyName(order.companyId)}
+                      <span className="truncate">{companyName(order.companyId)}</span>
                     </span>
                   </td>
-                  <td className="px-3 py-2">{displayText(order.project) ?? "—"}</td>
-                  <td className="px-3 py-2 tabular-nums">{order.totalCents > 0 ? formatBRL(order.totalCents) : "—"}</td>
+                  <td className="px-3 py-2">{displayText(order.project) ?? "Sem projeto"}</td>
+                  <td className="px-3 py-2 tabular-nums">{order.totalCents > 0 ? formatBRL(order.totalCents) : "Sem valor"}</td>
                   <td className="px-3 py-2">
-                    <Badge tone={order.status === "bloqueado" ? "danger" : order.status === "emitido" ? "ok" : "neutral"}>{ORDER_STATUS_LABEL[order.status]}</Badge>
+                    <Badge tone={order.status === "bloqueado" ? "danger" : order.status === "emitido" ? "ok" : "neutral"}>{order.status === "aguardando_emissao" ? "A emitir" : ORDER_STATUS_LABEL[order.status]}</Badge>
                   </td>
                 </tr>
               ))}
@@ -595,18 +595,41 @@ function OrdersView({
 }
 
 function AlltrackView({ state, query }: { state: PanelState; query: string }) {
-  const items = state.alltrack.filter((item) => matchesQuery(`${item.code} ${item.description} ${item.company} ${item.project} ${item.supplier} ${item.status}`, query));
+  const [view, setView] = useState<"acao" | "andamento" | "todos">("acao");
+  const [page, setPage] = useState(0);
+  const pageSize = 40;
+  const filtered = state.alltrack.filter((item) => {
+    if (view === "acao" && !alltrackNeedsAction(item) && displayText(item.supplier)) return false;
+    if (view === "andamento" && /entregue|pedido realizado/i.test(item.status)) return false;
+    return matchesQuery(`${item.code} ${item.description} ${item.company} ${item.project} ${item.supplier} ${item.status}`, query);
+  });
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const items = filtered.slice(page * pageSize, page * pageSize + pageSize);
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="text-lg font-semibold tracking-tight">Alltrack</h2>
-        <p className="mt-0.5 text-sm text-[var(--muted)]">Acompanhamento das compras em andamento.</p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight">Alltrack</h2>
+          <p className="mt-0.5 text-sm text-[var(--muted)]">{filtered.length} itens nesta visão.</p>
+        </div>
+        <Segmented
+          value={view}
+          onChange={(next) => {
+            setView(next);
+            setPage(0);
+          }}
+          options={[
+            { id: "acao", label: "Precisa de ação" },
+            { id: "andamento", label: "Em andamento" },
+            { id: "todos", label: "Todos" },
+          ]}
+        />
       </div>
-      {items.length === 0 ? (
+      {filtered.length === 0 ? (
         <Empty title="Nenhum item do Alltrack" detail="Os itens sincronizados aparecem nesta tabela." />
       ) : (
         <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
-          <table className="hidden w-full text-left text-[13px] md:table">
+          <table className="hidden w-full table-fixed text-left text-[13px] md:table">
             <thead className="bg-[var(--surface-2)] text-[11px] uppercase tracking-wide text-[var(--muted)]">
               <tr>
                 {["Código", "Descrição", "Empresa", "Fornecedor", "Status"].map((column) => (
@@ -619,12 +642,12 @@ function AlltrackView({ state, query }: { state: PanelState; query: string }) {
             <tbody>
               {items.map((item) => (
                 <tr key={item.id} className="border-t border-[var(--border)]">
-                  <td className="px-3 py-2 font-medium">{item.code}</td>
-                  <td className="px-3 py-2">{item.description}</td>
-                  <td className="px-3 py-2">{item.company}</td>
-                  <td className="px-3 py-2">{publicLabel(item.supplier, "—")}</td>
+                  <td className="truncate px-3 py-2 font-medium">{item.code}</td>
+                  <td className="truncate px-3 py-2">{item.description}</td>
+                  <td className="truncate px-3 py-2">{item.company}</td>
+                  <td className="truncate px-3 py-2">{publicLabel(item.supplier, "Sem fornecedor")}</td>
                   <td className="px-3 py-2">
-                    <Badge tone={alltrackNeedsAction(item) ? "warn" : "neutral"}>{displayText(item.status) ?? "—"}</Badge>
+                    <Badge tone={alltrackNeedsAction(item) || !displayText(item.supplier) ? "warn" : "neutral"}>{displayText(item.status) ?? "Sem status"}</Badge>
                   </td>
                 </tr>
               ))}
@@ -640,6 +663,19 @@ function AlltrackView({ state, query }: { state: PanelState; query: string }) {
               </article>
             ))}
           </div>
+          {pages > 1 ? (
+            <div className="flex items-center justify-between border-t border-[var(--border)] px-3 py-2 text-[13px]">
+              <button type="button" className="text-[var(--muted)] disabled:opacity-40" disabled={page === 0} onClick={() => setPage((value) => Math.max(0, value - 1))}>
+                Anterior
+              </button>
+              <span className="text-[var(--muted)]">
+                {page + 1} / {pages}
+              </span>
+              <button type="button" className="text-[var(--muted)] disabled:opacity-40" disabled={page + 1 >= pages} onClick={() => setPage((value) => value + 1)}>
+                Próxima
+              </button>
+            </div>
+          ) : null}
         </div>
       )}
     </div>
@@ -647,7 +683,10 @@ function AlltrackView({ state, query }: { state: PanelState; query: string }) {
 }
 
 function HistoryView({ state, query }: { state: PanelState; query: string }) {
-  const events = state.history.filter((event) => matchesQuery(`${event.action} ${event.actorName} ${event.detail} ${event.finalText ?? ""}`, query));
+  const events = state.history
+    .filter((event) => !/sem resposta|social com|@lid|varredura completa|organização caixa|painel_sync|eventos pc casados|comprador · alltrack api/i.test(event.detail))
+    .filter((event) => matchesQuery(`${event.action} ${event.actorName} ${event.detail} ${event.finalText ?? ""}`, query))
+    .filter((event, index, list) => index === 0 || cleanHistoryDetail(event.detail) !== cleanHistoryDetail(list[index - 1].detail));
   return (
     <div className="space-y-4">
       <div>
@@ -658,7 +697,7 @@ function HistoryView({ state, query }: { state: PanelState; query: string }) {
         {events.map((event) => (
           <li key={event.id} className="border-t border-[var(--border)] px-3 py-2.5 first:border-t-0">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="text-[13px] font-medium">{hideInternalIds(event.detail)}</p>
+              <p className="text-[13px] font-medium">{cleanHistoryDetail(event.detail)}</p>
               <p className="text-[12px] text-[var(--faint)]">{relativeAndAbsolute(event.createdAt)}</p>
             </div>
             <p className="text-[12px] text-[var(--muted)]">{event.actorName}</p>
@@ -891,7 +930,7 @@ function DetailDrawer({
               {history.length === 0 ? <p className="text-sm text-[var(--muted)]">Ainda não há histórico neste item.</p> : null}
               {history.map((event) => (
                 <li key={event.id} className="rounded-md border border-[var(--border)] p-3">
-                  <p className="text-sm">{hideInternalIds(event.detail)}</p>
+                  <p className="text-sm">{cleanHistoryDetail(event.detail)}</p>
                   <p className="mt-1 text-[12px] text-[var(--muted)]">
                     {event.actorName} · {formatDateTime(event.createdAt)}
                   </p>

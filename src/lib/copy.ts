@@ -42,13 +42,31 @@ export function humanWarning(text: string | null | undefined): string | null {
   if (/cnpj|cadastro pelo nome|sem confirmação|sem confirmacao/i.test(value)) {
     return "Confirmar CNPJ do fornecedor antes do CSV";
   }
-  if (/csv do pedido|csv ainda/i.test(value)) {
-    return "CSV do pedido ainda não pode ser gerado";
+  if (/csv do pedido ainda não|csv ainda não|qual fornecedor/i.test(value)) {
+    return "Definir o fornecedor antes de gerar o CSV";
   }
-  if (/cadastro vencido|aguardando cadastro/i.test(value)) {
+  if (/cadastro vencido|falta cadastro do fornecedor/i.test(value)) {
     return "Cadastro do fornecedor precisa ser confirmado";
   }
   return null;
+}
+
+export function cleanHistoryDetail(text: string): string {
+  let value = hideInternalIds(text);
+  value = value
+    .replace(/\(?\d{8,}@lid\)?/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([,.;:])/g, "$1")
+    .trim();
+  if (/^\+?\s*comprador/i.test(value) || /grok ia/i.test(value)) {
+    const item = value.match(/\)\s*·\s*\d+\s+(.+?)\s+Origem:/i)?.[1] ?? value.match(/·\s*\d+\s+([A-ZÁÉÍÓÚ0-9][^·]{8,80})/)?.[1];
+    return item ? `Alltrack atualizado · ${item.trim()}` : "Atualização automática do Alltrack";
+  }
+  return value || "Registro interno";
+}
+
+export function blankLabel(value: string | null | undefined, empty: string): string {
+  return displayText(value) ?? empty;
 }
 
 export function humanSummary(text: string | null | undefined): string | null {

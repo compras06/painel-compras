@@ -45,11 +45,17 @@ function bool(value: unknown): boolean {
   return value === true || value === "t" || value === "true";
 }
 
+async function ensureTitleColumns(): Promise<void> {
+  await sql("alter table approvals add column if not exists title text");
+  await sql("alter table doubts add column if not exists title text");
+}
+
 export async function loadState(
   scope: Scope,
   viewer: { name: string; email?: string; role?: "admin" | "viewer"; simulated: boolean; canWrite?: boolean },
 ): Promise<PanelState> {
   await ensureSeed(scope);
+  await ensureTitleColumns();
   const [
     companies,
     quotes,
@@ -462,6 +468,7 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
   }
 
   await ensureSeed(scope);
+  await ensureTitleColumns();
   const now = new Date().toISOString();
 
   await withTransaction(async (query) => {
@@ -603,8 +610,8 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
       await query(
         `insert into approvals (
           id, scope, quote_id, channel, recipient, supplier, amount_cents, deadline, reason, refuse_consequence,
-          draft_text, status, decision_by, decision_at, final_text, company_id, project, cost_center, kind, action_label, updated_at
-        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+          draft_text, status, decision_by, decision_at, final_text, company_id, project, cost_center, kind, action_label, title, updated_at
+        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
         [
           internalId(scope, approvalId),
           scope,
@@ -626,6 +633,7 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
           text(row.costCenter, 40),
           parseKind(row.kind),
           text(row.actionLabel, 80) ?? text(row.action_label, 80),
+          text(row.title, 240),
           now,
         ],
       );
@@ -686,8 +694,8 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
       if (!doubtId) continue;
       await query(
         `insert into doubts (
-          id, scope, quote_id, order_id, company_id, supplier, project, cost_center, question, opened_at, status
-        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+          id, scope, quote_id, order_id, company_id, supplier, project, cost_center, question, opened_at, status, title
+        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
         [
           internalId(scope, doubtId),
           scope,
@@ -700,6 +708,7 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
           text(row.question, 500) ?? "não informado",
           text(row.openedAt, 40) ?? now,
           row.status === "resolvida" ? "resolvida" : "aberta",
+          text(row.title, 240),
         ],
       );
     }
@@ -902,6 +911,7 @@ function mapApproval(scope: Scope, row: Record<string, unknown>): Approval {
     costCenter: row.cost_center ? String(row.cost_center) : null,
     kind: parseKind(row.kind),
     actionLabel: row.action_label ? String(row.action_label) : null,
+    title: row.title ? String(row.title) : null,
     updatedAt: iso(row.updated_at) ?? "",
   };
 }
@@ -971,6 +981,7 @@ function mapDoubt(scope: Scope, row: Record<string, unknown>): Doubt {
     openedAt: iso(row.opened_at) ?? "",
     status: String(row.status),
     answer: row.answer ? String(row.answer) : null,
+    title: row.title ? String(row.title) : null,
   };
 }
 

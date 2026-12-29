@@ -257,7 +257,8 @@ export function QuotesBoard({
                       <StatusBadge status={work.status} label={work.label} />
                     </div>
                     <p className="mt-1 text-[13px] text-[var(--muted)]">
-                      {companyName(quote.companyId)} · {quote.project}
+                      {companyName(quote.companyId)}
+                      {displayText(quote.project) ? ` · ${quote.project}` : ""}
                     </p>
                     <p className="mt-1 text-[13px]">{quote.itemSummary}</p>
                     {humanWarning(quote.budgetSummary) ?? humanWarning(quote.nextAction) ? (
@@ -321,7 +322,7 @@ function QuoteRows({
           <button type="button" className="block max-w-full truncate text-left font-medium" onClick={onToggle}>
             {quote.supplier}
           </button>
-          {warning ? <p className="mt-0.5 text-[12px] text-[var(--amber)]">{warning}</p> : null}
+          {warning ? <p className="mt-0.5 text-[12px] leading-4 text-[var(--amber)]">{warning}</p> : null}
         </td>
         <td className="truncate px-3 py-2">
           <span className="inline-flex max-w-full items-center gap-1.5">
@@ -329,7 +330,7 @@ function QuoteRows({
             <span className="truncate">{company}</span>
           </span>
         </td>
-        <td className="truncate px-3 py-2">{displayText(quote.project) ?? "—"}</td>
+        <td className="truncate px-3 py-2">{displayText(quote.project) ?? "Sem projeto"}</td>
         <td className="truncate px-3 py-2 text-[var(--muted)]">{quote.itemSummary}</td>
         <td className="whitespace-nowrap px-3 py-2 tabular-nums">{quote.totalCents > 0 ? formatBRL(quote.totalCents) : "—"}</td>
         <td className={`whitespace-nowrap px-3 py-2 ${work.status === "vencido" ? "text-[var(--rose)]" : "text-[var(--muted)]"}`}>{validity ?? "—"}</td>

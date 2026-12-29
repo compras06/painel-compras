@@ -63,7 +63,7 @@ function savingKpi(state: PanelState): KpiCard {
       const delta = quote.targetCents - quote.totalCents;
       rows.push({
         id: quote.id,
-        title: `${quote.project} · ${quote.id}`,
+        title: `${quote.project} · ${quote.supplier}`,
         detail: `${money(quote.totalCents)} vs target ${money(quote.targetCents)} · ${delta >= 0 ? "saving" : "desvio"} ${money(Math.abs(delta))}`,
         quoteId: quote.id,
       });
