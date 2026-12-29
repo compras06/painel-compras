@@ -1,6 +1,6 @@
 "use client";
 
-import { channelLabel, formatBRL, formatDateTime, hoursOpen } from "@/lib/format";
+import { channelLabel, formatBRL, formatDateTime, formatPanelDate, hoursOpen } from "@/lib/format";
 import {
   alltrackActionItems,
   blockedOrders,
@@ -134,7 +134,11 @@ export function HomeView({
         <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm">
           <p>
             {blocked.length} {blocked.length === 1 ? "PC bloqueado" : "PCs bloqueados"}
-            {oldestBlockedDays(blocked) != null ? ` · o mais antigo há ${oldestBlockedDays(blocked)} d` : ""}
+            {oldestBlockedDays(blocked) != null
+              ? oldestBlockedDays(blocked) === 0
+                ? " · o mais antigo é de hoje"
+                : ` · o mais antigo há ${oldestBlockedDays(blocked)} d`
+              : ""}
           </p>
           <button type="button" className="text-[var(--blue)]" onClick={() => onNavigate({ kind: "bloqueados" })}>
             Ver em Pedidos
@@ -181,10 +185,23 @@ export function HomeView({
                     onClick={() => onNavigate({ kind: "empresa", companyId: company.id })}
                     className="flex w-full items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-left"
                   >
-                    <span className="min-w-0">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span
+                        aria-hidden
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{
+                          background: company.name.toLowerCase().includes("allservice")
+                            ? "var(--allservice)"
+                            : company.name.toLowerCase().includes("robótica")
+                              ? "var(--robotica)"
+                              : "var(--muted)",
+                        }}
+                      />
+                      <span className="min-w-0">
                       <span className="block truncate text-sm">{company.name}</span>
                       <span className="mt-0.5 block text-[11px] text-[var(--muted)]">
                         {summary.quotes} cotações · {summary.orders} PCs
+                      </span>
                       </span>
                     </span>
                     <span className="flex items-center gap-2 text-xs text-[var(--muted)]">
@@ -332,7 +349,7 @@ function UrgentCard({
           <div>
             <p className="text-sm font-medium">{title}</p>
             <p className="mt-1 text-xs text-[var(--muted)]">
-              {channelLabel(approval.channel)} · {approval.id} · prazo {approval.deadline}
+              {channelLabel(approval.channel)} · {approval.id} · prazo {formatPanelDate(approval.deadline)}
             </p>
           </div>
           {approval.amountCents ? <span className="text-sm">{formatBRL(approval.amountCents)}</span> : null}

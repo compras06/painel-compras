@@ -3,16 +3,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BudgetImpactCard } from "@/components/BudgetImpact";
 import { HomeView, type DrawerTarget, type HomeTarget } from "@/components/HomeView";
+import { QuotesBoard } from "@/components/QuotesBoard";
 import { IndicadoresView } from "@/components/IndicadoresView";
 import { UsersPanel } from "@/components/UsersPanel";
-import { channelLabel, formatBRL, formatDateTime, hoursOpen, isOlderThan48h } from "@/lib/format";
+import { channelLabel, formatBRL, formatDateTime, formatPanelDate, hoursOpen, isOlderThan48h } from "@/lib/format";
 import { fastenerValidity } from "@/lib/fasteners";
 import { alltrackNeedsAction, datesInText, isWithinDays, parseBrDate } from "@/lib/home";
 import { matchesQuery, searchPanel, type SearchHit } from "@/lib/search";
 import {
   ORDER_STATUS_LABEL,
-  STAGE_LABEL,
-  STAGE_ORDER,
   STATUS_LABEL,
   approvalCardBody,
   approvalCardTitle,
@@ -26,14 +25,13 @@ import {
 } from "@/lib/types";
 
 type Section = "inicio" | "indicadores" | "decidir" | "aprovacoes" | "cotacoes" | "pedidos" | "alltrack" | "historico";
-type QuoteView = "cards" | "tabela" | "fornecedor";
 type DrawerTab = "resumo" | "comparativo" | "arquivos" | "historico";
 type ListFilter = "precisa" | "pendentes" | "prontas" | "pendentes_pc" | "bloqueados" | "prazos" | "acao" | null;
 
 const NAV: { id: Section; label: string; short: string }[] = [
   { id: "inicio", label: "Início", short: "Início" },
   { id: "indicadores", label: "Indicadores", short: "KPIs" },
-  { id: "decidir", label: "Para decidir", short: "Decidir" },
+  { id: "decidir", label: "Depende de você", short: "Fila" },
   { id: "aprovacoes", label: "Aprovações", short: "Aprov." },
   { id: "cotacoes", label: "Cotações", short: "Cot." },
   { id: "pedidos", label: "Pedidos / PCs", short: "PCs" },
@@ -50,7 +48,6 @@ export function PainelApp() {
   const [projectFilter, setProjectFilter] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
-  const [quoteView, setQuoteView] = useState<QuoteView>("fornecedor");
   const [menuOpen, setMenuOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -409,7 +406,7 @@ export function PainelApp() {
                   setSearchOpen(true);
                 }}
                 onFocus={() => setSearchOpen(true)}
-                placeholder="Buscar fornecedor, PC, projeto/CC ou item"
+                placeholder="Buscar"
                 className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-white placeholder:text-[var(--faint)]"
                 aria-label="Busca global"
               />
@@ -500,7 +497,7 @@ export function PainelApp() {
           </div>
           {section === "inicio" ? null : (
             <div className="mt-3 grid grid-cols-2 gap-2 xl:grid-cols-4">
-              <Counter label="Para decidir" value={state.counters.paraDecidir} tone="amber" onClick={() => goToSection("decidir")} />
+              <Counter label="Depende de você" value={state.counters.paraDecidir} tone="amber" onClick={() => goToSection("decidir")} />
               <Counter label="Aprovações" value={state.counters.aprovacoes} tone="amber" onClick={() => goToSection("aprovacoes")} />
               <Counter label="Prontos p/ PC" value={state.counters.prontosPc} tone="blue" onClick={() => goToSection("cotacoes")} />
               <Counter
@@ -581,17 +578,17 @@ export function PainelApp() {
             />
           ) : null}
           {section === "cotacoes" ? (
-            <QuotesView
+            <QuotesBoard
               state={state}
               query={query}
-              view={quoteView}
-              onView={setQuoteView}
-              onOpen={openDrawer}
-              onCsv={downloadCsv}
               companyName={companyName}
               readyOnly={listFilter === "prontas"}
               companyId={companyFilter}
               project={projectFilter}
+              busyId={busyId}
+              onAction={runAction}
+              onOpen={openDrawer}
+              onCsv={downloadCsv}
               onClearFilter={() => {
                 setListFilter(null);
                 setCompanyFilter(null);
@@ -740,7 +737,7 @@ function DecideView({
 
   return (
     <div className="space-y-6">
-      <SectionTitle title="Para decidir" detail="O que exige ação hoje, em uma fila só." />
+      <SectionTitle title="Depende de você" detail="Aprovações, dúvidas e cotações que pedem uma decisão agora." />
       {precisaOnly ? <FilterBanner label="Mostrando só o que precisa de você: aprovações pendentes e dúvidas há mais de 48 horas." onClear={onClearFilter} /> : null}
       <section className="space-y-3">
         <h3 className="text-sm font-medium text-[var(--muted)]">Aprovações pendentes</h3>
@@ -928,7 +925,7 @@ function ApprovalCard({
         ) : null}
         <p>
           <span className="text-[var(--muted)]">Prazo </span>
-          {approval.deadline}
+          {formatPanelDate(approval.deadline)}
         </p>
       </div>
       {approvalCardBody(approval, approvalCardTitle(approval)) ? (
@@ -988,189 +985,6 @@ function ApprovalCard({
       )}
     </article>
   );
-}
-
-function QuotesView({
-  state,
-  query,
-  view,
-  onView,
-  onOpen,
-  onCsv,
-  companyName,
-  readyOnly,
-  companyId,
-  project,
-  onClearFilter,
-}: {
-  state: PanelState;
-  query: string;
-  view: QuoteView;
-  onView: (view: QuoteView) => void;
-  onOpen: (target: DrawerTarget) => void;
-  onCsv: (quoteId: string, kind: "pc" | "cadastro") => Promise<void>;
-  companyName: (id: string | null) => string;
-  readyOnly: boolean;
-  companyId: string | null;
-  project: string | null;
-  onClearFilter: () => void;
-}) {
-  const quotes = state.quotes.filter(
-    (quote) =>
-      (!readyOnly || quote.readyForPc) &&
-      (!companyId || quote.companyId === companyId) &&
-      (!project || quote.project === project) &&
-      matchesQuery(`${quote.id} ${quote.supplier} ${quote.project} ${quote.costCenter} ${quote.itemSummary} ${quote.items.map((item) => item.description).join(" ")}`, query),
-  );
-  const filterLabel = readyOnly
-    ? "Mostrando só cotações prontas para PC."
-    : companyId
-      ? `Mostrando cotações de ${companyName(companyId)}.`
-      : project
-        ? `Mostrando cotações do projeto ${project}.`
-        : null;
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <SectionTitle title="Cotações" detail="Agrupadas por fornecedor e empresa, com CC e projeto em cada linha." />
-        <div className="flex rounded-lg border border-[var(--border)] p-1">
-          <button
-            type="button"
-            className={`rounded-md px-3 py-1.5 text-sm ${view === "fornecedor" ? "bg-[var(--surface-2)]" : "text-[var(--muted)]"}`}
-            onClick={() => onView("fornecedor")}
-          >
-            Fornecedor
-          </button>
-          <button
-            type="button"
-            className={`rounded-md px-3 py-1.5 text-sm ${view === "cards" ? "bg-[var(--surface-2)]" : "text-[var(--muted)]"}`}
-            onClick={() => onView("cards")}
-          >
-            Cards agrupados
-          </button>
-          <button
-            type="button"
-            className={`rounded-md px-3 py-1.5 text-sm ${view === "tabela" ? "bg-[var(--surface-2)]" : "text-[var(--muted)]"}`}
-            onClick={() => onView("tabela")}
-          >
-            Tabela
-          </button>
-        </div>
-      </div>
-      {filterLabel ? <FilterBanner label={filterLabel} onClear={onClearFilter} /> : null}
-
-      {view === "fornecedor"
-        ? supplierGroups(quotes, companyName).map((group) => (
-            <section key={group.key} className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
-              <h3 className="text-sm font-semibold">
-                {group.supplier} · {group.company}
-              </h3>
-              <ul className="space-y-2">
-                {group.quotes.map((quote) => (
-                  <li key={quote.id}>
-                    <button type="button" className="w-full text-left" onClick={() => onOpen({ kind: "quote", id: quote.id })}>
-                      <span className="text-sm">{quote.itemSummary}</span>
-                      <span className="mt-1 block text-xs text-[var(--muted)]">
-                        {quote.id} · {quote.costCenter} · {quote.project}
-                      </span>
-                      <FastenerBadge quote={quote} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))
-        : view === "cards"
-        ? state.companies.map((company) => {
-            const companyQuotes = quotes.filter((quote) => quote.companyId === company.id);
-            if (companyQuotes.length === 0) return null;
-            return (
-              <section key={company.id} className="space-y-3">
-                <h3 className="text-sm font-semibold">{company.name}</h3>
-                {STAGE_ORDER.map((stage) => {
-                  const stageQuotes = companyQuotes.filter((quote) => quote.stage === stage);
-                  if (stageQuotes.length === 0) return null;
-                  return (
-                    <div key={stage} className="space-y-2">
-                      <p className="text-xs uppercase tracking-[0.12em] text-[var(--faint)]">{STAGE_LABEL[stage]}</p>
-                      <div className="grid gap-3">
-                        {stageQuotes.map((quote) => (
-                          <QuoteCard
-                            key={quote.id}
-                            quote={quote}
-                            company={company.name}
-                            canWrite={state.viewer.canWrite}
-                            onOpen={() => onOpen({ kind: "quote", id: quote.id })}
-                            onCsv={onCsv}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
-              </section>
-            );
-          })
-        : (
-          <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
-            <table className="min-w-[860px] w-full text-left text-sm">
-              <thead className="bg-[var(--surface-2)] text-xs text-[var(--muted)]">
-                <tr>
-                  {["Empresa", "Etapa", "Fornecedor", "Projeto / CC", "Itens", "Total", "Próxima ação", "CSV"].map((column) => (
-                    <th key={column} className="px-3 py-2 font-medium">
-                      {column}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {quotes.map((quote) => (
-                  <tr key={quote.id} className="border-t border-[var(--border)] hover:bg-[var(--surface)]">
-                    <td className="px-3 py-2">{companyName(quote.companyId)}</td>
-                    <td className="px-3 py-2 text-[var(--muted)]">{STAGE_LABEL[quote.stage]}</td>
-                    <td className="px-3 py-2">
-                      <button type="button" className="text-left" onClick={() => onOpen({ kind: "quote", id: quote.id })}>
-                        {quote.supplier}
-                      </button>
-                    </td>
-                    <td className="px-3 py-2">
-                      {quote.project}
-                      <span className="block text-xs text-[var(--muted)]">{quote.costCenter}</span>
-                    </td>
-                    <td className="px-3 py-2 text-[var(--muted)]">{quote.itemSummary}</td>
-                    <td className="px-3 py-2">{quote.totalCents ? formatBRL(quote.totalCents) : "não informado"}</td>
-                    <td className="px-3 py-2">{quote.nextAction}</td>
-                    <td className="px-3 py-2">
-                      {state.viewer.canWrite ? (
-                        <button type="button" className="rounded-md border border-[var(--border)] px-2 py-1 text-xs" onClick={() => onCsv(quote.id, "pc")}>
-                          CSV
-                        </button>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-    </div>
-  );
-}
-
-function supplierGroups(
-  quotes: Quote[],
-  companyName: (id: string | null) => string,
-): { key: string; supplier: string; company: string; quotes: Quote[] }[] {
-  const groups = new Map<string, { key: string; supplier: string; company: string; quotes: Quote[] }>();
-  for (const quote of quotes) {
-    const company = companyName(quote.companyId);
-    const key = `${quote.supplier}::${quote.companyId}`;
-    const current = groups.get(key) ?? { key, supplier: quote.supplier, company, quotes: [] };
-    current.quotes.push(quote);
-    groups.set(key, current);
-  }
-  return [...groups.values()];
 }
 
 function FastenerBadge({ quote }: { quote: Quote }) {
@@ -1359,7 +1173,7 @@ function AlltrackView({
         <ul className="space-y-2">
           {approvalDeadlines.map((approval) => (
             <li key={approval.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm">
-              {approvalCardTitle(approval)} · {approval.id} · prazo {approval.deadline}
+              {approvalCardTitle(approval)} · {approval.id} · prazo {formatPanelDate(approval.deadline)}
             </li>
           ))}
         </ul>

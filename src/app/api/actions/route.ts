@@ -3,7 +3,7 @@ import { asRecord, asString, badRequest, json, readJson } from "@/lib/http";
 import { applyAction, loadState, type ActionInput } from "@/lib/panel";
 import { takeActionSlot } from "@/lib/rate-limit";
 
-const TYPES = new Set(["approve", "refuse", "save_edit", "generate_csv", "resolve_doubt"]);
+const TYPES = new Set(["approve", "refuse", "save_edit", "generate_csv", "resolve_doubt", "quote_resolved", "quote_dismissed", "quote_ordered"]);
 const ENTITIES = new Set(["approval", "quote", "order", "doubt"]);
 
 export async function POST(request: Request) {
@@ -35,6 +35,8 @@ export async function POST(request: Request) {
   if (draftText && draftText.length > 4000) return badRequest("O rascunho ultrapassa 4.000 caracteres.");
   if (answer && answer.length > 4000) return badRequest("A resposta ultrapassa 4.000 caracteres.");
   const csvKind = record.csvKind === "cadastro" ? "cadastro" : "pc";
+  const ocNumber = typeof record.ocNumber === "string" ? record.ocNumber : undefined;
+  if (ocNumber && ocNumber.length > 40) return badRequest("O número da OC ultrapassa 40 caracteres.");
 
   const input: ActionInput = {
     type: type as ActionInput["type"],
@@ -43,6 +45,7 @@ export async function POST(request: Request) {
     draftText,
     csvKind,
     answer,
+    ocNumber,
   };
 
   try {
