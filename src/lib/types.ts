@@ -212,6 +212,13 @@ export type PanelState = {
   budgets: ProjectBudget[];
   integrations: { alltrackConfigured: boolean };
   kpiSnapshot: KpiSnapshot | null;
+  quoteDecisions: QuoteDecision[];
+};
+
+export type QuoteDecision = {
+  quoteId: string;
+  type: "quote_resolved" | "quote_dismissed" | "quote_ordered";
+  ocNumber: string | null;
 };
 
 export const STAGE_LABEL: Record<QuoteStage, string> = {

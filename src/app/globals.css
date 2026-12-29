@@ -8,11 +8,13 @@
   --border: #27272a;
   --text: #f4f4f5;
   --muted: #a1a1aa;
-  --faint: #71717a;
+  --faint: #a1a1aa;
   --amber: #f5b942;
   --rose: #fb7185;
   --blue: #7dd3fc;
   --ok: #86efac;
+  --robotica: #f5b942;
+  --allservice: #22d3ee;
 }
 
 @theme inline {

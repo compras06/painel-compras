@@ -61,6 +61,7 @@ export async function loadState(
     syncRows,
     budgets,
     kpiRows,
+    quoteDecisionRows,
   ] = await Promise.all([
     sql<Record<string, unknown>>("select * from companies where scope = $1 order by sort_order", [scope]),
     sql<Record<string, unknown>>("select * from quotes where scope = $1 order by id", [scope]),
@@ -74,6 +75,10 @@ export async function loadState(
     sql<Record<string, unknown>>("select * from sync_meta where scope = $1", [scope]),
     sql<Record<string, unknown>>("select * from project_budgets where scope = $1 order by project", [scope]),
     sql<Record<string, unknown>>("select payload from kpi_snapshots where scope = $1", [scope]),
+    sql<Record<string, unknown>>(
+      "select entity_id, action_type, payload from pending_actions where scope = $1 and status = 'pending' and action_type in ('quote_resolved','quote_dismissed','quote_ordered') order by created_at desc",
+      [scope],
+    ),
   ]);
 
   const mappedQuotes = mapQuotes(scope, quotes, items, comparisons);
@@ -103,7 +108,29 @@ export async function loadState(
     budgets: budgets.map(mapBudget),
     integrations: { alltrackConfigured: alltrackConfigured() },
     kpiSnapshot: parseKpiSnapshot(kpiRows[0]?.payload),
+    quoteDecisions: mapQuoteDecisions(scope, quoteDecisionRows),
   };
+}
+
+function mapQuoteDecisions(scope: Scope, rows: Record<string, unknown>[]): PanelState["quoteDecisions"] {
+  const seen = new Set<string>();
+  const decisions: PanelState["quoteDecisions"] = [];
+  for (const row of rows) {
+    const quoteId = publicIdRequired(scope, String(row.entity_id));
+    if (seen.has(quoteId)) continue;
+    const type = String(row.action_type);
+    if (type !== "quote_resolved" && type !== "quote_dismissed" && type !== "quote_ordered") continue;
+    seen.add(quoteId);
+    let ocNumber: string | null = null;
+    try {
+      const payload = JSON.parse(String(row.payload ?? "{}")) as { ocNumber?: unknown };
+      ocNumber = typeof payload.ocNumber === "string" && payload.ocNumber.trim() ? payload.ocNumber.trim() : null;
+    } catch {
+      ocNumber = null;
+    }
+    decisions.push({ quoteId, type, ocNumber });
+  }
+  return decisions;
 }
 
 export async function listPending(scope: Scope): Promise<PendingAction[]> {
@@ -124,12 +151,13 @@ export async function listPending(scope: Scope): Promise<PendingAction[]> {
 }
 
 export type ActionInput = {
-  type: "approve" | "refuse" | "save_edit" | "generate_csv" | "resolve_doubt";
+  type: "approve" | "refuse" | "save_edit" | "generate_csv" | "resolve_doubt" | "quote_resolved" | "quote_dismissed" | "quote_ordered";
   entityType: "approval" | "quote" | "order" | "doubt";
   entityId: string;
   draftText?: string;
   csvKind?: "pc" | "cadastro";
   answer?: string;
+  ocNumber?: string;
 };
 
 export async function applyAction(scope: Scope, actor: Actor, input: ActionInput): Promise<PanelState> {
@@ -148,6 +176,9 @@ export async function applyAction(scope: Scope, actor: Actor, input: ActionInput
   } else if (input.type === "resolve_doubt") {
     if (input.entityType !== "doubt") throw new Error("Informe a dúvida a encerrar.");
     await resolveDoubt(scope, actor, entityId, input.answer ?? input.draftText ?? "");
+  } else if (input.type === "quote_resolved" || input.type === "quote_dismissed" || input.type === "quote_ordered") {
+    if (input.entityType !== "quote") throw new Error("Ação de cotação exige uma cotação.");
+    await decideQuote(scope, actor, entityId, input.type, input.ocNumber ?? "");
   } else {
     throw new Error("Ação não reconhecida.");
   }
@@ -252,6 +283,39 @@ async function recordCsv(scope: Scope, actor: Actor, quoteId: string, kind: "pc"
         scope,
         quoteId,
         JSON.stringify({ quoteId: publicIdRequired(scope, quoteId), kind }),
+        now,
+      ],
+    );
+  });
+}
+
+async function decideQuote(
+  scope: Scope,
+  actor: Actor,
+  quoteId: string,
+  type: "quote_resolved" | "quote_dismissed" | "quote_ordered",
+  ocNumber: string,
+): Promise<void> {
+  const rows = await sql<Record<string, unknown>>("select id from quotes where scope = $1 and id = $2", [scope, quoteId]);
+  if (!rows[0]) throw new Error("Cotação não encontrada.");
+  const oc = ocNumber.trim();
+  if (type === "quote_ordered" && !oc) throw new Error("Informe o número da OC.");
+  const now = new Date().toISOString();
+  const action = type === "quote_ordered" ? "pedido_emitido" : type === "quote_dismissed" ? "cotacao_desconsiderada" : "cotacao_resolvida";
+  const detail =
+    type === "quote_ordered" ? `Pedido emitido com OC ${oc}.` : type === "quote_dismissed" ? "Cotação desconsiderada." : "Cotação marcada como resolvida.";
+  await withTransaction(async (query) => {
+    await query("update quotes set next_action = $1, updated_at = $2 where scope = $3 and id = $4", [detail, now, scope, quoteId]);
+    await insertHistory(query, scope, actor, "quote", quoteId, action, detail, oc || null, now);
+    await query(
+      `insert into pending_actions (id, scope, action_type, entity_type, entity_id, payload, status, created_at)
+       values ($1,$2,$3,'quote',$4,$5,'pending',$6)`,
+      [
+        internalId(scope, `ACT-${randomUUID()}`),
+        scope,
+        type,
+        quoteId,
+        JSON.stringify({ quoteId: publicIdRequired(scope, quoteId), ocNumber: oc || null, decidedBy: actor.name, decidedAt: now }),
         now,
       ],
     );
@@ -453,7 +517,7 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
           text(row.store, 12) ?? text(row.loja, 12),
           text(row.paymentTerms, 40) ?? text(row.payment_terms, 40) ?? text(row.condicaoPagamento, 40),
           text(row.nature, 40) ?? text(row.natureza, 40),
-          now,
+          text(row.updatedAt, 40) ?? text(row.updated_at, 40) ?? now,
         ],
       );
       const items = asArray(row.items, 80) ?? [];

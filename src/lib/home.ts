@@ -29,6 +29,11 @@ export function startOfDay(date: Date): Date {
 
 export function parseBrDate(value: string, now = new Date()): Date | null {
   const trimmed = value.trim();
+  const iso = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) {
+    const date = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
   const full = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (full) {
     const date = new Date(Number(full[3]), Number(full[2]) - 1, Number(full[1]));
@@ -106,7 +111,7 @@ export function deadlineItems(state: PanelState, now = new Date()): DeadlineItem
       kind: "aprovacao",
       title: approvalCardTitle(approval),
       detail: `${approval.id} · prazo da aprovação`,
-      dateLabel: approval.deadline,
+      dateLabel: approval.deadline.includes("-") ? approval.deadline.slice(8, 10) + "/" + approval.deadline.slice(5, 7) + "/" + approval.deadline.slice(0, 4) : approval.deadline,
       days: daysUntil(date, now),
       approvalId: approval.id,
       quoteId: approval.quoteId ?? undefined,

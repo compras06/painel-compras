@@ -16,6 +16,14 @@ export function formatDateTime(iso: string | null | undefined): string {
   });
 }
 
+export function formatPanelDate(value: string | null | undefined): string {
+  if (!value) return "—";
+  const trimmed = value.trim();
+  const iso = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+  return trimmed;
+}
+
 export function formatDate(iso: string | null | undefined): string {
   if (!iso) return "—";
   const date = new Date(iso);
