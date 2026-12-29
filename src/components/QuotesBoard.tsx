@@ -11,6 +11,7 @@ import {
   quoteWorkStatus,
   type QuoteWorkStatus,
 } from "@/lib/quote-status";
+import { subjectKey } from "@/lib/dedupe";
 import type { PanelState, Quote } from "@/lib/types";
 import type { DrawerTarget } from "@/components/HomeView";
 
@@ -78,8 +79,20 @@ export function QuotesBoard({
       return matchesQuery(blob, query) && matchesQuery(blob, localQuery);
     })
     .sort((a, b) => quoteUrgency(state, a) - quoteUrgency(state, b) || a.supplier.localeCompare(b.supplier, "pt-BR"));
+  const seen = new Set<string>();
+  const deduped = visible.filter((quote) => {
+    const key = subjectKey({
+      supplier: quote.supplier,
+      company: companyName(quote.companyId),
+      document: quote.id,
+      item: quote.itemSummary,
+    });
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 
-  const groups = groupQuotes(visible, companyName, state);
+  const groups = groupQuotes(deduped, companyName, state);
   const activeFilters = [
     companyId ? companyName(companyId) : null,
     project,
@@ -107,7 +120,7 @@ export function QuotesBoard({
             type="button"
             onClick={() => setStatusFilter(item.id)}
             className={`rounded-full border px-3 py-1 text-xs ${
-              statusFilter === item.id ? "border-zinc-400 bg-[var(--surface-2)] text-white" : "border-[var(--border)] text-[var(--muted)]"
+              statusFilter === item.id ? "border-[var(--accent)] bg-[var(--surface-2)] text-[var(--text)]" : "border-[var(--border)] text-[var(--muted)]"
             }`}
           >
             {item.label}
@@ -174,7 +187,7 @@ export function QuotesBoard({
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-[var(--muted)]">
         <p>
-          {visible.length} {visible.length === 1 ? "cotação" : "cotações"}
+          {deduped.length} {deduped.length === 1 ? "cotação" : "cotações"}
           {activeFilters.length > 0 ? ` · ${activeFilters.join(" · ")}` : ""}
         </p>
         {activeFilters.length > 0 || companyId || project || readyOnly ? (
@@ -197,7 +210,7 @@ export function QuotesBoard({
 
       {state.quotes.length === 0 ? (
         <Empty title="Nenhuma cotação no painel" detail="Quando a Bia sincronizar o snapshot, as cotações aparecem aqui agrupadas por fornecedor e empresa." />
-      ) : visible.length === 0 ? (
+      ) : deduped.length === 0 ? (
         <Empty title="Nenhuma cotação com esses filtros" detail="Limpe um filtro ou a busca para voltar a ver a fila." />
       ) : (
         groups.map((group) => (
@@ -257,7 +270,7 @@ export function QuotesBoard({
                           </button>
                           <button
                             type="button"
-                            className="rounded-lg bg-zinc-100 px-2.5 py-1.5 text-xs font-medium text-zinc-950"
+                            className="rounded-lg bg-[var(--accent)] px-2.5 py-1.5 text-xs font-medium text-white"
                             onClick={() => setOcOpen(quote.id)}
                           >
                             Pedido emitido
@@ -292,7 +305,7 @@ export function QuotesBoard({
                             required
                           />
                         </label>
-                        <button type="submit" disabled={busyId === quote.id} className="rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950">
+                        <button type="submit" disabled={busyId === quote.id} className="rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white">
                           Confirmar pedido
                         </button>
                         <button type="button" className="px-2 py-1.5 text-xs text-[var(--muted)]" onClick={() => setOcOpen(null)}>
@@ -368,7 +381,7 @@ function StatusBadge({ status, label }: { status: QuoteWorkStatus; label: string
           ? "bg-amber-500/15 text-[var(--amber)]"
           : status === "pedido" || status === "resolvido"
             ? "bg-emerald-500/15 text-[var(--ok)]"
-            : "bg-zinc-800 text-zinc-200";
+            : "bg-[var(--surface-2)] text-[var(--text)]";
   return <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${tone}`}>{label}</span>;
 }
 

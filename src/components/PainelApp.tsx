@@ -31,7 +31,7 @@ type ListFilter = "precisa" | "pendentes" | "prontas" | "pendentes_pc" | "bloque
 const NAV: { id: Section; label: string; short: string }[] = [
   { id: "inicio", label: "Início", short: "Início" },
   { id: "indicadores", label: "Indicadores", short: "KPIs" },
-  { id: "decidir", label: "Depende de você", short: "Fila" },
+  { id: "decidir", label: "Depende de mim", short: "Fila" },
   { id: "aprovacoes", label: "Aprovações", short: "Aprov." },
   { id: "cotacoes", label: "Cotações", short: "Cot." },
   { id: "pedidos", label: "Pedidos / PCs", short: "PCs" },
@@ -370,12 +370,12 @@ export function PainelApp() {
                 type="button"
                 onClick={() => goToSection(item.id)}
                 className={`flex items-center justify-between rounded-lg px-3 py-2 text-left text-sm ${
-                  active ? "bg-[var(--surface-2)] text-white" : "text-[var(--muted)] hover:bg-[var(--surface)] hover:text-white"
+                  active ? "bg-[var(--surface-2)] text-[var(--text)]" : "text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
                 }`}
               >
                 <span>{item.label}</span>
                 {count ? (
-                  <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[11px] text-zinc-200">{count}</span>
+                  <span className="rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[11px] text-[var(--text)]">{count}</span>
                 ) : null}
               </button>
             );
@@ -407,7 +407,7 @@ export function PainelApp() {
                 }}
                 onFocus={() => setSearchOpen(true)}
                 placeholder="Buscar"
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-white placeholder:text-[var(--faint)]"
+                className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] placeholder:text-[var(--faint)]"
                 aria-label="Busca global"
               />
               <span className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--border)] px-1.5 py-0.5 text-[10px] text-[var(--faint)] sm:inline">
@@ -497,7 +497,7 @@ export function PainelApp() {
           </div>
           {section === "inicio" ? null : (
             <div className="mt-3 grid grid-cols-2 gap-2 xl:grid-cols-4">
-              <Counter label="Depende de você" value={state.counters.paraDecidir} tone="amber" onClick={() => goToSection("decidir")} />
+              <Counter label="Depende de mim" value={state.counters.paraDecidir} tone="amber" onClick={() => goToSection("decidir")} />
               <Counter label="Aprovações" value={state.counters.aprovacoes} tone="amber" onClick={() => goToSection("aprovacoes")} />
               <Counter label="Prontos p/ PC" value={state.counters.prontosPc} tone="blue" onClick={() => goToSection("cotacoes")} />
               <Counter
@@ -524,7 +524,7 @@ export function PainelApp() {
           ) : null}
         </header>
 
-        <main className="panel-scroll min-h-0 flex-1 overflow-auto px-3 py-4 pb-24 sm:px-5 lg:pb-4">
+        <main className="panel-scroll min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-4 pb-24 sm:px-5 lg:pb-4">
           {section === "inicio" ? (
             <HomeView
               state={state}
@@ -636,7 +636,7 @@ export function PainelApp() {
                   type="button"
                   onClick={() => goToSection(item.id)}
                   className={`rounded-lg px-0.5 py-2 text-center text-[10px] leading-4 ${
-                    active ? "bg-[var(--surface-2)] text-white" : "text-[var(--muted)]"
+                    active ? "bg-[var(--surface-2)] text-[var(--text)]" : "text-[var(--muted)]"
                   }`}
                 >
                   {item.short}
@@ -689,7 +689,7 @@ function Counter({
       className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-left"
     >
       <span className="block text-[11px] text-[var(--muted)]">{label}</span>
-      <span className={`mt-1 block text-xl font-semibold ${value > 0 ? color : "text-white"}`}>{value}</span>
+      <span className={`mt-1 block text-xl font-semibold ${value > 0 ? color : "text-[var(--text)]"}`}>{value}</span>
     </button>
   );
 }
@@ -722,9 +722,6 @@ function DecideView({
   const approvals = state.approvals.filter(
     (item) => item.status === "pendente" && matchesQuery(`${item.supplier} ${item.recipient} ${item.project} ${item.costCenter} ${item.reason}`, query),
   );
-  const ready = state.quotes.filter(
-    (item) => item.readyForPc && matchesQuery(`${item.id} ${item.supplier} ${item.project} ${item.costCenter} ${item.itemSummary}`, query),
-  );
   const blocked = state.orders.filter(
     (item) => item.status === "bloqueado" && matchesQuery(`${item.pcNumber} ${item.supplier} ${item.project} ${item.costCenter}`, query),
   );
@@ -737,7 +734,7 @@ function DecideView({
 
   return (
     <div className="space-y-6">
-      <SectionTitle title="Depende de você" detail="Aprovações, dúvidas e cotações que pedem uma decisão agora." />
+      <SectionTitle title="Depende de mim" detail="Aprovações, pedidos bloqueados e dúvidas. Cotações ficam só na aba Cotações." />
       {precisaOnly ? <FilterBanner label="Mostrando só o que precisa de você: aprovações pendentes e dúvidas há mais de 48 horas." onClear={onClearFilter} /> : null}
       <section className="space-y-3">
         <h3 className="text-sm font-medium text-[var(--muted)]">Aprovações pendentes</h3>
@@ -752,28 +749,20 @@ function DecideView({
             onDraft={onDraft}
             onAction={onAction}
             onOpen={() => onOpen({ kind: "approval", id: approval.id })}
+            onOpenQuote={approval.quoteId ? () => onOpen({ kind: "quote", id: approval.quoteId! }) : undefined}
           />
         ))}
       </section>
       {precisaOnly ? null : (
-        <>
-          <section className="space-y-3">
-            <h3 className="text-sm font-medium text-[var(--muted)]">Prontos para PC</h3>
-            <div className="grid gap-3 lg:grid-cols-2">
-              {ready.map((quote) => (
-                <QuoteCard key={quote.id} quote={quote} company={companyName(quote.companyId)} canWrite={state.viewer.canWrite} onOpen={() => onOpen({ kind: "quote", id: quote.id })} onCsv={onCsv} />
-              ))}
-            </div>
-          </section>
-          <section className="space-y-3">
-            <h3 className="text-sm font-medium text-[var(--muted)]">Pedidos bloqueados</h3>
-            <div className="grid gap-3 lg:grid-cols-2">
-              {blocked.map((order) => (
-                <OrderCard key={order.id} order={order} company={companyName(order.companyId)} onOpen={() => onOpen({ kind: "order", id: order.id })} />
-              ))}
-            </div>
-          </section>
-        </>
+        <section className="space-y-3">
+          <h3 className="text-sm font-medium text-[var(--muted)]">Pedidos bloqueados</h3>
+          {blocked.length === 0 ? <Empty text="Nenhum pedido bloqueado." /> : null}
+          <div className="grid gap-3 lg:grid-cols-2">
+            {blocked.map((order) => (
+              <OrderCard key={order.id} order={order} company={companyName(order.companyId)} onOpen={() => onOpen({ kind: "order", id: order.id })} />
+            ))}
+          </div>
+        </section>
       )}
       <section id="duvidas" className="scroll-mt-4 space-y-3">
         <h3 className="text-sm font-medium text-[var(--muted)]">Dúvidas abertas há mais de 48 horas</h3>
@@ -807,7 +796,7 @@ function DecideView({
               {state.viewer.canWrite ? (
                 <button
                   type="button"
-                  className="rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-zinc-950"
+                  className="rounded-lg bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-white"
                   onClick={() =>
                     onAction(
                       { type: "resolve_doubt", entityType: "doubt", entityId: doubt.id, answer: drafts[`doubt-${doubt.id}`] ?? "" },
@@ -893,6 +882,7 @@ function ApprovalCard({
   onDraft,
   onAction,
   onOpen,
+  onOpenQuote,
 }: {
   approval: Approval;
   draft: string;
@@ -901,6 +891,7 @@ function ApprovalCard({
   onDraft: (id: string, value: string) => void;
   onAction: (payload: Record<string, unknown>, busyKey: string) => Promise<boolean>;
   onOpen: () => void;
+  onOpenQuote?: () => void;
 }) {
   const pending = approval.status === "pendente";
   return (
@@ -914,6 +905,11 @@ function ApprovalCard({
           </div>
           <p className="mt-1 text-xs text-[var(--muted)]">Para {approval.recipient}</p>
         </button>
+        {onOpenQuote ? (
+          <button type="button" className="btn-secondary text-sm" onClick={onOpenQuote}>
+            Abrir cotação
+          </button>
+        ) : null}
         <StatusBadge status={approval.status} />
       </div>
       <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
@@ -949,14 +945,14 @@ function ApprovalCard({
         disabled={!pending || busy || !canWrite}
         onChange={(event) => onDraft(approval.id, event.target.value)}
         rows={4}
-        className="mt-1 w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm leading-6 text-white disabled:opacity-70"
+        className="mt-1 w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm leading-6 text-[var(--text)] disabled:opacity-70"
       />
       {pending && canWrite ? (
         <div className="mt-3 flex flex-wrap gap-2">
           <button
             type="button"
             disabled={busy}
-            className="rounded-lg bg-white px-3 py-2 text-sm font-medium text-zinc-950 disabled:opacity-60"
+            className="rounded-lg bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
             onClick={() => onAction({ type: "approve", entityType: "approval", entityId: approval.id, draftText: draft }, approval.id)}
           >
             Aprovar
@@ -1022,7 +1018,7 @@ function QuoteCard({
           </div>
           <p className="text-sm font-semibold">{quote.totalCents ? formatBRL(quote.totalCents) : "não informado"}</p>
         </div>
-        <p className="mt-3 text-sm leading-6 text-zinc-300">{quote.itemSummary}</p>
+        <p className="mt-3 text-sm leading-6 text-[var(--text)]">{quote.itemSummary}</p>
         <p className="mt-2 text-xs text-[var(--muted)]">{company}</p>
         <FastenerBadge quote={quote} />
         <p className="mt-2 text-sm">
@@ -1088,7 +1084,7 @@ function OrderCard({ order, company, onOpen }: { order: PurchaseOrder; company: 
         </div>
         <span
           className={`rounded-full px-2 py-0.5 text-[11px] ${
-            order.status === "bloqueado" ? "bg-rose-500/10 text-[var(--rose)]" : "bg-zinc-800 text-zinc-200"
+            order.status === "bloqueado" ? "bg-rose-500/10 text-[var(--rose)]" : "bg-[var(--surface-2)] text-[var(--text)]"
           }`}
         >
           {ORDER_STATUS_LABEL[order.status]}
@@ -1178,8 +1174,19 @@ function AlltrackView({
           ))}
         </ul>
       ) : null}
-      <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
-        <table className="min-w-[760px] w-full text-left text-sm">
+      <div className="space-y-2 md:hidden">
+        {items.length === 0 ? <Empty text="Nenhum item do Alltrack nesta visão." /> : null}
+        {items.map((item) => (
+          <article key={item.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+            <p className="text-sm font-medium">{item.description}</p>
+            <p className="mt-1 text-sm text-[var(--muted)]">{item.code} · {item.company}</p>
+            <p className="mt-1 text-sm">{item.supplier || "Fornecedor não informado"} · {item.status}</p>
+            {item.note ? <p className="mt-1 text-sm text-[var(--muted)]">{item.note}</p> : null}
+          </article>
+        ))}
+      </div>
+      <div className="hidden overflow-x-auto rounded-xl border border-[var(--border)] md:block">
+        <table className="w-full text-left text-sm">
           <thead className="bg-[var(--surface-2)] text-xs text-[var(--muted)]">
             <tr>
               {["Código", "Descrição", "Empresa", "Fornecedor", "Status", "Nota"].map((column) => (
@@ -1337,7 +1344,7 @@ function DetailDrawer({
               ) : null}
               {quote ? (
                 <>
-                  <p className="text-sm leading-6 text-zinc-300">{quote.budgetSummary}</p>
+                  <p className="text-sm leading-6 text-[var(--text)]">{quote.budgetSummary}</p>
                   <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
                     <table className="w-full text-left text-sm">
                       <thead className="bg-[var(--surface-2)] text-xs text-[var(--muted)]">
@@ -1439,10 +1446,10 @@ function DetailDrawer({
             <div className="space-y-3">
               {quote ? (
                 <>
-                  <p className="text-sm leading-6 text-zinc-300">{quote.budgetSummary}</p>
+                  <p className="text-sm leading-6 text-[var(--text)]">{quote.budgetSummary}</p>
                   {state.viewer.canWrite ? (
                     <div className="flex flex-wrap gap-2">
-                      <button type="button" className="rounded-lg bg-white px-3 py-2 text-sm font-medium text-zinc-950" onClick={() => onCsv(quote.id, "pc")}>
+                      <button type="button" className="rounded-lg bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white" onClick={() => onCsv(quote.id, "pc")}>
                         Baixar CSV do PC
                       </button>
                       <button type="button" className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm" onClick={() => onCsv(quote.id, "cadastro")}>
@@ -1450,7 +1457,7 @@ function DetailDrawer({
                       </button>
                     </div>
                   ) : null}
-                  <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3 text-xs leading-5 text-zinc-300">{preview || "Montando preview…"}</pre>
+                  <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3 text-xs leading-5 text-[var(--text)]">{preview || "Montando preview…"}</pre>
                 </>
               ) : (
                 <p className="text-sm text-[var(--muted)]">Sem arquivos para este card.</p>

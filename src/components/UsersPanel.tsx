@@ -90,7 +90,7 @@ export function UsersPanel({ onClose }: { onClose: () => void }) {
               <option value="viewer">Visualização</option>
               <option value="admin">Admin</option>
             </select>
-            <button type="submit" className="rounded-lg bg-white px-3 py-2 text-sm font-medium text-zinc-950">
+            <button type="submit" className="rounded-lg bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white">
               Criar
             </button>
           </form>

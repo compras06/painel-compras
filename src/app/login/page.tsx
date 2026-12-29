@@ -108,7 +108,7 @@ export default function LoginPage() {
         <button
           type="submit"
           disabled={locked || busy}
-          className="mt-4 w-full rounded-lg bg-white px-3 py-2 text-sm font-medium text-zinc-950 disabled:opacity-60"
+          className="mt-4 w-full rounded-lg bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
         >
           Entrar
         </button>

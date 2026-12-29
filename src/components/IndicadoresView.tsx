@@ -90,9 +90,9 @@ export function IndicadoresView({
                     {row.usedPct == null ? "—" : `${row.usedPct.toFixed(0)}%`}
                   </span>
                 </span>
-                <span className="mt-2 block h-2 overflow-hidden rounded-full bg-zinc-800">
+                <span className="mt-2 block h-2 overflow-hidden rounded-full bg-[var(--surface-2)]">
                   <span className="flex h-full">
-                    <span className="bg-zinc-400" style={{ width: `${spentPct}%` }} />
+                    <span className="bg-[var(--muted)]" style={{ width: `${spentPct}%` }} />
                     <span className={row.over ? "bg-[var(--rose)]" : "bg-[var(--amber)]"} style={{ width: `${pipePct}%` }} />
                   </span>
                 </span>
