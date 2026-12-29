@@ -166,6 +166,7 @@ export async function listPending(scope: Scope): Promise<PendingAction[]> {
     payload: safeJson(String(row.payload)),
     status: String(row.status),
     createdAt: iso(row.created_at) ?? "",
+    legacy: legacyOf(safeJson(String(row.payload))),
   }));
 }
 
@@ -818,6 +819,11 @@ async function notifyWebhook(payload: Record<string, unknown>): Promise<void> {
   } catch {
     // A decisão já foi gravada. A fila pendente continua disponível para a rotina.
   }
+}
+
+function legacyOf(payload: unknown): unknown {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined;
+  return "legacy" in payload ? (payload as { legacy?: unknown }).legacy : undefined;
 }
 
 function countActions(approvals: Approval[], quotes: Quote[], orders: PurchaseOrder[], doubts: Doubt[]): Counters {
