@@ -691,6 +691,23 @@ h2{margin:10px 0 6px;font-size:15px}
 .dvc .l,.dvc .s,.dvc .ic{font-size:13px}
 .urg-bloco{margin:0 0 8px}
 .urg-hd{margin-bottom:6px}
+body{font-size:14px;line-height:1.35}
+.lista{display:flex;flex-direction:column}
+.pc.hc.std.lin,.ln.pcl{display:flex;flex-direction:row;align-items:center;gap:8px;height:40px;min-height:36px;max-height:44px;padding:4px 8px;margin:0;border-bottom:1px solid #1E2226;border-radius:0;overflow:hidden}
+.pc.hc.std.lin .selo{flex:none;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--tx2);text-transform:uppercase}
+.pc.hc.std.lin .lin-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.pc.hc.std.lin .lin-a{flex:none}
+.pc.hc.std.lin .lin-a .b,.ln.pcl .b,button.b,a.b{height:30px;min-height:30px;padding:0 8px;font-size:13px}
+.dv{display:flex;flex-wrap:wrap;gap:6px}
+.dvc{height:52px;min-height:48px;max-height:56px;display:flex;align-items:center;gap:8px;padding:6px 10px;min-width:140px}
+.dvc .v{font-size:18px;line-height:1}
+.dvc .l{font-size:13px}
+.cols{display:flex;flex-direction:column;gap:8px;overflow:visible}
+.col{min-width:0}
+.ln.pcl{height:44px;max-height:44px}
+.ln.pcl .c1,.ln.pcl .c2{display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden}
+.ln.pcl .ds,.ln.pcl .c2 .muted,.ln.pcl .hist{display:none}
+.ln.pcl .c2>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 </style>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -807,7 +824,7 @@ function btnUrg(alvo,obj){if(!alvo)return "";if(isUrgente(alvo,obj))return '<but
   return '<button class="b urg-add" data-aj="Fixa este card no topo da aba Início" onclick="event.stopPropagation();acao(\'marcar_urgente\',\''+esc(alvo)+'\',{titulo:\'Mover para Urgentes\'},true)">Fixar no Início</button>'}
 function cardUrg(u){var h=u.resumo_humano||{titulo:u.titulo};return cardH(h,{id:u.id,bloco:u.bloco,venc:u.vencida,cls:"urg-card",tag:'<span>fixado</span>'})}
 function blocoUrgGeral(){var l=listaUrgentes();if(!l.length)return "";
-  return '<div class="urg-bloco" id="urg-bloco"><div class="urg-hd"><div class="urg-t">Fixados no Início — me cobraram</div><div class="urg-s">'+l.length+' para tratar primeiro</div></div>'+l.map(cardUrg).join("")+'</div>'}
+  return '<div class="urg-bloco" id="urg-bloco"><div class="urg-hd"><div class="urg-t">Urgentes — me cobraram</div><div class="urg-s">'+l.length+' para tratar primeiro</div></div><div class="lista">'+l.map(cardUrg).join("")+'</div></div>'}
 function vUrg(){var l=listaUrgentes();
   var o=frase('<b>'+(l.length?l.length+' item'+(l.length==1?'':'s')+' que te cobraram — trate estes primeiro':'Nada em Urgentes')+'</b>');
   if(!l.length)o+='<div class="muted">Use “Fixar no Início” em um card para trazer para cá. O sync não desfaz a marcação.</div>';
@@ -869,16 +886,12 @@ function tipoIco(a){var t=(a.tipo||"").toLowerCase();
 function empCurta(k,fonte){if(!k||k=="CLASS")return '<span class="emp0" title="Não deu para identificar a empresa pelo PC, fornecedor ou texto">—</span>';
   var m={ALS_JOI:"Allservice · Joinville",ALS_CXS:"Allservice · Caxias",ALS_JUN:"Allservice · Jundiaí",ALS_MTZ:"Allservice · Garuva",ROB_MTZ:"Robótica · Matriz",ROB_JAR:"Robótica · Jaraguá",OUTRAS:"Máquinas/Tools"};
   return '<span class="tag '+bcls(k)+'" title="'+esc(fonte?"identificada por "+fonte:"")+'">'+esc(m[k]||k)+'</span>'}
-function tabEsperando(l){l=l.filter(function(a){var u=instrucoes(a.id);return !(u.length&&u[u.length-1].status=="feito")}).sort(function(a,b){var ua=a.urg in URG?URG[a.urg]:2,ub=b.urg in URG?URG[b.urg]:2;return ua-ub||((b.parado_min||0)-(a.parado_min||0))});
-  var n={vermelho:0,amarelo:0,cinza:0};l.forEach(function(a){n[a.urg||"cinza"]++});
-  return '<div class="lg"><i style="background:var(--err)"></i>'+n.vermelho+' vencido ou parado há mais de 4 h<i style="background:var(--warn)"></i>'+n.amarelo+' de hoje<i style="background:#4B5563"></i>'+n.cinza+' demais</div>'
-   +'<div class="esph"><span></span><span>tipo</span><span>o quê</span><span>empresa</span><span style="text-align:right;white-space:nowrap;padding-right:14px">parado há</span><span></span></div>'
-   +l.slice(0,12).map(function(a){var ti=tipoIco(a),loc=pendLocal(a.id),id=esc(JSON.stringify(a.id));
-    return '<div class="esp '+(a.urg||"cinza")+'" onclick="abrirAprov('+id+')"><span class="u"></span><span class="ti"><b>'+ti[0]+'</b>'+esc(ti[1])+'</span>'
-     +'<span class="tt" title="'+esc(a.titulo)+'">'+esc(a.titulo)+'</span>'
-     +'<span class="em">'+empCurta(a.bloco,a.bloco_fonte)+'</span><span class="pa">'+esc(a.parado_txt||"—")+'</span>'
-     +'<span class="eb" onclick="event.stopPropagation()"><button class="b" data-aj="Abre o card com a descrição completa e as opções de decisão." onclick="abrirAprov('+id+')">Abrir</button>'+primEsp(a,id)+'</span></div>'}).join("")
-   +(l.length>12?'<div class="row"><a href="#" onclick="aba(\'aprov\');return false">ver todas as '+l.length+' em Depende de você</a></div>':'')}
+function idsUrgentes(){var ids={};listaUrgentes().forEach(function(u){ids[u.id]=1;if(u.pend_id)ids[u.pend_id]=1});
+  if(!listaUrgentes().length)(D.aprovacoes||[]).filter(function(a){return a.critico||a.urg=="vermelho"||(a.parado_min||0)>=7*24*60}).slice(0,6).forEach(function(a){ids[a.id]=1});
+  return ids}
+function tabEsperando(l){var urg=idsUrgentes();l=l.filter(function(a){if(urg[a.id])return false;var u=instrucoes(a.id);return !(u.length&&u[u.length-1].status=="feito")}).sort(function(a,b){var ua=a.urg in URG?URG[a.urg]:2,ub=b.urg in URG?URG[b.urg]:2;return ua-ub||((b.parado_min||0)-(a.parado_min||0))});
+  return '<div class="lista">'+l.map(function(a){var h=a.resumo_humano||{titulo:a.titulo,aconteceu:a.detalhe||"",falta:"",quem:"Victor"};var id=esc(JSON.stringify(a.id));
+    return cardH(h,{id:a.id,bloco:a.bloco,venc:a.urg=="vermelho"||a.critico,idade:a.parado_txt||"",click:"abrirAprov("+id+")",tag:'<span>'+esc(a.tipo||"Item")+'</span>',extra:primEsp(a,id)})}).join("")+'</div>'}
 function primEsp(a,id){var fa=filaAberta(a.id);if(fa)return '<button class="b" disabled data-aj="Você já pediu isto ('+esc(String(fa.tipo||"").replace(/_/g," "))+(fa.criado_em?' às '+hm(fa.criado_em):'')+'). A rotina está cuidando; não precisa clicar de novo.">'+(fa.status=="em_execucao"?"Em execução":"Na fila")+'</button>';var m=String(a.id).indexOf("pc:")==0&&(a.titulo||"").match(/PC (\d{6})/),l=m?linhaPc(m[1]):null;
   if(l&&l.etapa==1)return btnCobrarAprov(l);
   return '<button class="b pri" data-aj="Abre o card direto no campo &quot;O que você quer que eu faça&quot; para você escrever a instrução e mandar executar." onclick="execDireto('+id+')">Executar</button>'}
@@ -1009,21 +1022,32 @@ function situacao(h,o){var id=o.id||"",l=id?instrucoes(id):[],loc=id?pendLocal(i
   if(l.length&&l[l.length-1].status=="feito")return ['feito','okk'];
   return null}
 function faltaConcreta(h){var f=String(h&&h.falta||"").trim();
-  if(f&&!/^(responder a d[uú]vida|abrir e decidir|revisar( a proposta)?|nada|resolver)\.?$/i.test(f))return f;
-  var ac=String((h&& (h.aconteceu||h.detalhe||h.titulo))||"").trim();
-  return ac}
+  if(/^(responder a d[uú]vida|acompanhar a aprova[cç][aã]o do pc|abrir e decidir|revisar( a proposta)?|nada|resolver)\.?$/i.test(f))f="";
+  if(f)return f;
+  return String((h&&(h.aconteceu||h.detalhe))||"").trim()}
+function fornCurto(nome){var s=String(nome||"").replace(/\(.*?\)/g," ").replace(/\b(LTDA|EIRELI|EPP|ME|COMERCIO|COMÉRCIO|INDUSTRIA|INDÚSTRIA|INDUSTRIAL|DO BRASIL|S\/A|SA)\b/gi," ").replace(/[^A-Za-zÀ-ÿ0-9 ]/g," ").replace(/\s+/g," ").trim();
+  var w=(s.split(" ")[0]||s);if(!w)return "";return w.charAt(0).toUpperCase()+w.slice(1).toLowerCase()}
 function cardH(h,o){o=o||{};var st=situacao(h,o),kick=txtPlano((String(o.tag||"").match(/^\s*<span[^>]*>(.*?)<\/span>/)||[0,o.tag])[1]);
-  var emp=(o.bloco&&o.bloco!="CLASS")?empCurta(o.bloco):"";
-  var qm=String(h.quem||"—").replace(/aprovador do centro de custo (\d+) \(nome não confirmado\)/i,"a confirmar · CC $1").replace(/^a confirmar$/i,"aprovador a confirmar").replace(/\s*\(a confirmar\)/i," (a confirmar)");
-  var meta=[kick||"",esc(o.quemRot||"Quem resolve")+": "+esc(qm)];if(h.prazo)meta.push(esc(h.prazo));if(emp)meta.push(emp.replace('class="tag ','class="tg '));
-  var urg=(st&&st[1]=="err")||o.venc;var dtc=st?st[1]:(urg?"err":"cinza");
+  var urg=(st&&st[1]=="err")||o.venc;
   var valor=h.valor||o.valor||"";var forn=h.fornecedor||o.fornecedor||"";
-  var falta=faltaConcreta(h);var acFull=String(h.aconteceu||"").trim();if(acFull&&(/\u2026|\.\.\.$/.test(falta)||acFull.length>falta.length+20))falta=acFull;
-  var acoes=barraAcoes(acoesHtml(h.acoes,o.id),btnUrg(o.id,o),o.extra||'');
-  return '<div class="pc hc std'+(urg?' venc':'')+(o.cls?' '+o.cls:'')+'"'+(o.click?' onclick="if(mobExpand(event,this))return;'+o.click+'"':'')+'>'
-   +'<div class="ch"><span class="dotu '+dtc+'"></span><div class="chm"><div class="meta">'+(forn?'<span class="kk forn">'+esc(forn)+'</span> · ':'')+meta.filter(Boolean).join(' · ')+(st?' · <span class="tag '+st[1]+' st">'+esc(st[0])+'</span>':'')+'</div><div class="t">'+esc(h.titulo)+(valor?' <span class="vl">'+esc(valor)+'</span>':'')+'</div></div><div class="chb" onclick="event.stopPropagation()">'+acoes+'</div></div>'
-   +(falta?'<div class="f"><b>Falta:</b> '+esc(falta)+((h.falta_det&&h.falta_det.length)?'<details class="fdet" onclick="event.stopPropagation()"><summary>detalhes ('+h.falta_det.length+')</summary><ul>'+h.falta_det.map(function(t){return '<li>'+esc(t)+'</li>'}).join("")+'</ul></details>':'')+'</div>':'')
-   +'</div>'}
+  var falta=faltaConcreta(h);
+  var idade=h.prazo||o.idade||"";
+  var titulo=String(h.titulo||"");
+  var linha=[esc(titulo)];
+  if(falta&&falta.indexOf(titulo)!==0&&titulo.indexOf(falta)!==0)linha.push(esc(falta));
+  else if(falta&&falta.length>titulo.length+8)linha=[esc(falta)];
+  if(valor)linha.push(esc(valor));
+  if(forn)linha.push('<span title="'+esc(forn)+'">'+esc(fornCurto(forn)||forn)+'</span>');
+  if(idade)linha.push(esc(idade));
+  var acao="";
+  var extra=String(o.extra||"");
+  var pri=extra.match(/<button class="b pri"[\s\S]*?<\/button>/)||extra.match(/<a class="b[^"]*pri[\s\S]*?<\/a>/)||extra.match(/<button class="b"[\s\S]*?<\/button>/);
+  if(pri)acao=pri[0];
+  else if(o.click)acao='<button class="b" onclick="event.stopPropagation();'+o.click+'">Abrir</button>';
+  return '<div class="pc hc std lin'+(urg?' venc':'')+(o.cls?' '+o.cls:'')+'" title="'+esc((h.titulo||"")+(falta?" — "+falta:""))+'"'+(o.click?' onclick="'+o.click+'"':'')+'>'
+   +'<span class="selo">'+(kick?esc(kick):(st?esc(st[0]):"Item"))+'</span>'
+   +'<span class="lin-t">'+linha.join(" — ")+'</span>'
+   +'<span class="lin-a" onclick="event.stopPropagation()">'+acao+'</span></div>'}
 /* (26/11 12:45) barra única: downloads/atalhos à esquerda, "Urgentes" discreto, ação principal à direita */
 function barraAcoes(dl,ug,ex){if(!dl&&!ug&&!ex)return '<div class="acb"></div>';
   var ag=function(h,c){if(!h)return '';return /^<div class="acs"/.test(h)?h.replace('<div class="acs"','<div class="acs ag '+c+'"'):'<div class="ag '+c+'">'+h+'</div>'};
@@ -1207,7 +1231,7 @@ function linhaPC(l){var p=[],sec=[];
   sec.push('<button class="b chip" data-aj="Copiar o número do PC" onclick="event.stopPropagation();copiar(\''+esc(l.pc)+'\',this)"><svg class="ico" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg>PC</button>');
   var emp=(l.bloco&&l.bloco!="CLASS")?empCurta(l.bloco):'';
   return '<div class="ln pcl'+(l.antigo?' velho':'')+'">'
-   +'<div class="c1"><div class="pcn"><span class="mono">'+esc(l.pc)+'</span><span class="mono vv">'+brl(l.valor)+'</span></div><div class="fo" title="'+esc(l.fornecedor)+'">'+esc(l.fornecedor||"—")+'</div><div class="ds" title="'+esc(l.descricao)+'">'+esc(l.descricao||"")+'</div>'+(emp?'<div>'+emp+'</div>':'')+'</div>'
+   +'<div class="c1"><div class="pcn"><span class="mono">'+esc(l.pc)+'</span><span class="mono vv">'+brl(l.valor)+'</span></div><div class="fo" title="'+esc(l.fornecedor)+'">'+esc(fornCurto(l.fornecedor)||l.fornecedor||"—")+'</div><div class="ds" title="'+esc(l.descricao)+'">'+esc(l.descricao||"")+'</div>'+(emp?'<div>'+emp+'</div>':'')+'</div>'
    +'<div class="c2"><div style="color:'+(l.antigo?'var(--err)':'var(--tx)')+';font-weight:600">'+esc(l.texto_humano||l.evidencia)+'</div>'
      +(l.etapa<=2?'<div class="muted">'+aprovTxt(l)+(l.ultima_cobranca_aprov?' · última cobrança '+hm(l.ultima_cobranca_aprov):'')+'</div>':'')
      +(l.a_confirmar&&l.motivo_humano?'<div class="muted"><span class="tag warn">a confirmar</span> '+esc(l.motivo_humano)+'</div>':'')
@@ -1760,7 +1784,7 @@ setInterval(function(){var c=document.querySelector("#sync .clk");if(c)c.textCon
 function refH(r){r=String(r||"");if(/\.(csv|jsonl?|xlsx)\b|Cadastro_Produtos|^PC [A-Z]+ /i.test(r))return /cadastro/i.test(r)?"CSV de cadastro":"arquivo";return humano(r)}
 /* ---------- Visão geral: primeiro o que depende do Victor ---------- */
 var ICO_CANAL={email:"pergaminho","email compras06":"pergaminho",whatsapp:"orbe",alltrack:"droide",y:"anel","Y:":"anel",csv:"bau","pcs-protheus":"cristal","pedidos PROTHEUS":"cristal",painel:"estrela",interno:"runa",arquivo:"bau"};
-function dvc(ic,rot,v,l,s,click,hot){return '<div class="dvc'+(hot&&v?' hot':'')+(v?'':' zero')+'" onclick="'+click+'"><div class="ic">'+(SPRITES_ON&&{pergaminho:"pergaminho",selo:"escudo"}[ic]?spx({pergaminho:"pergaminho",selo:"escudo"}[ic]):px(ic))+rot+'</div><div class="v">'+v+'</div><div class="l">'+l+'</div><div class="s">'+s+'</div></div>'}
+function dvc(ic,rot,v,l,s,click,hot){return '<div class="dvc'+(hot&&v?' hot':'')+(v?'':' zero')+'" onclick="'+click+'" title="'+esc(s||l)+'"><div class="v">'+v+'</div><div class="l">'+esc(l)+'</div></div>'}
 vGeral=function(){var h=D.hoje,m=document.getElementById("main"),o="",sg=D.seguranca||{},Q=D.quadro_cotacoes||{};
  if(sg.pausa)o+='<div class="alerta am" style="margin:0 0 12px">'+px("runa_v")+'<div><b>Pausa geral ligada</b> desde '+hm(sg.pausa.desde)+'. Nenhuma rotina envia nada até você retomar.</div></div>';
  var gl=D.aprovacoes.filter(function(a){return a.golpe});if(gl.length)o+='<div class="alerta" style="margin:0 0 12px">'+px("runa_v")+'<div><b>'+gl.length+' possível(is) golpe(s): mudança de dados bancários/PIX.</b> Nada é pago automaticamente.</div></div>';
@@ -1769,7 +1793,7 @@ vGeral=function(){var h=D.hoje,m=document.getElementById("main"),o="",sg=D.segur
  o+=blocoUrgGeral();
  if(!listaUrgentes().length){
   var urgA=(D.aprovacoes||[]).filter(function(a){return a.critico||a.urg=="vermelho"||(a.parado_min||0)>=7*24*60}).slice(0,6);
-  if(urgA.length)o+='<div class="urg-bloco"><div class="urg-hd"><div class="urg-t">Urgentes — me cobraram</div><div class="urg-s">'+urgA.length+' para tratar primeiro</div></div><div class="urg-grid">'+urgA.map(function(a){var hh=a.resumo_humano||{titulo:a.titulo,aconteceu:a.detalhe||"",falta:"",quem:"Victor"};return cardH(hh,{id:a.id,bloco:a.bloco,venc:true,click:"abrirAprov('"+esc(a.id)+"')",tag:'<span>'+esc(a.tipo||"Urgente")+'</span>'})}).join("")+'</div></div>';
+  if(urgA.length)o+='<div class="urg-bloco"><div class="urg-hd"><div class="urg-t">Urgentes — me cobraram</div><div class="urg-s">'+urgA.length+' para tratar primeiro</div></div><div class="lista">'+urgA.map(function(a){var hh=a.resumo_humano||{titulo:a.titulo,aconteceu:a.detalhe||"",falta:"",quem:"Victor"};return cardH(hh,{id:a.id,bloco:a.bloco,venc:true,idade:a.parado_txt||"",click:"abrirAprov('"+esc(a.id)+"')",tag:'<span>'+esc(a.tipo||"Urgente")+'</span>'})}).join("")+'</div></div>';
  }
  o+='<h2>'+spx("escudo","estrela")+'Depende de você</h2><div class="dv">'
   +dvc("pergaminho","cotações",resp.length,"cotações pra pedir",(Q.respondidas||[]).filter(function(g){return g.pc_divergente}).length?'<span class="bad">PC com item divergente: abrir</span>':"fornecedor já respondeu","aba('cot')",1)
