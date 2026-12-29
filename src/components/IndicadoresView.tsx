@@ -23,8 +23,8 @@ export function IndicadoresView({
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-lg font-semibold">Indicadores</h2>
-        <p className="mt-1 text-sm text-[var(--muted)]">Clique em um card para ver os itens por trás do número.</p>
+        <h2 className="text-xl font-semibold">Indicadores</h2>
+        <p className="mt-1 text-[15px] text-[var(--muted)]">Clique em um card para ver os itens por trás do número.</p>
       </div>
 
       <section className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -33,18 +33,18 @@ export function IndicadoresView({
             key={kpi.id}
             type="button"
             onClick={() => setOpenId(kpi.id)}
-            className={`rounded-xl border px-3 py-3 text-left ${
-              openId === kpi.id ? "border-zinc-500 bg-[var(--surface-2)]" : "border-[var(--border)] bg-[var(--surface)]"
+            className={`cmd-card px-3 py-3 text-left ${
+              openId === kpi.id ? "cmd-card-hot" : ""
             }`}
           >
-            <span className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
+            <span className="flex items-center gap-2 text-[13px] text-[var(--muted)]">
               {kpi.tone ? (
                 <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${kpi.tone === "rose" ? "bg-[var(--rose)]" : "bg-[var(--amber)]"}`} />
               ) : null}
               {kpi.label}
             </span>
-            <span className="mt-2 block text-xl font-semibold">{kpi.value}</span>
-            <span className="mt-1 block text-xs text-[var(--faint)]">{kpi.hint}</span>
+            <span className="mt-2 block text-2xl font-semibold">{kpi.value}</span>
+            <span className="mt-1 block text-[14px] text-[var(--faint)]">{kpi.hint}</span>
           </button>
         ))}
       </section>

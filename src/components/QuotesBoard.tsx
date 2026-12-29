@@ -1,27 +1,32 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
-import { Badge, Button, CompanyDot, Empty, Menu, MenuItem, Segmented } from "@/components/ui";
-import { formatBRL } from "@/lib/format";
-import { fastenerValidity } from "@/lib/fasteners";
-import { formatDay, humanSummary, humanWarning } from "@/lib/copy";
+import { useMemo, useState } from "react";
+import { Button, Empty, companyTone } from "@/components/ui";
 import { matchesQuery } from "@/lib/search";
-import { quotesClosed, quotesToAct, quotesWaiting } from "@/lib/inbox";
-import { quoteUrgency, quoteWorkStatus, type QuoteWorkStatus } from "@/lib/quote-status";
-import { subjectKey } from "@/lib/dedupe";
+import {
+  comparisonLine,
+  faltaLine,
+  humanItem,
+  LANE_LABEL,
+  needsSupplierChoice,
+  quoteLane,
+  quoteValidUntil,
+  stampFromState,
+  quoteValue,
+  quotesInLane,
+  supplierTitle,
+  type QuoteLane,
+} from "@/lib/quotes-view";
 import { displayText, type PanelState, type Quote } from "@/lib/types";
 import type { DrawerTarget } from "@/components/HomeView";
+import { useNow } from "@/lib/use-now";
 
-type View = "agir" | "aguardando" | "encerradas";
-
-const CLOSED = new Set<QuoteWorkStatus>(["pedido", "resolvido", "desconsiderado"]);
+const OPEN_LANES: QuoteLane[] = ["pedido", "cadastro", "vencida", "aguardando"];
 
 export function QuotesBoard({
   state,
   query,
   companyName,
-  readyOnly,
-  waitingOnly,
   companyId,
   project,
   onClearFilter,
@@ -33,7 +38,7 @@ export function QuotesBoard({
   state: PanelState;
   query: string;
   companyName: (id: string | null) => string;
-  readyOnly: boolean;
+  readyOnly?: boolean;
   waitingOnly?: boolean;
   companyId: string | null;
   project: string | null;
@@ -43,454 +48,236 @@ export function QuotesBoard({
   onAction: (payload: Record<string, unknown>, busyKey: string, success?: string) => Promise<boolean>;
   busyId: string | null;
 }) {
-  const [view, setView] = useState<View>(waitingOnly ? "aguardando" : "agir");
-  const [statusFilter, setStatusFilter] = useState<QuoteWorkStatus | "">("");
-  const [localCompany, setLocalCompany] = useState(companyId ?? "");
-  const [localProject, setLocalProject] = useState(project ?? "");
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [showClosed, setShowClosed] = useState(false);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ aguardando: true });
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [ocOpen, setOcOpen] = useState<string | null>(null);
-  const [ocDrafts, setOcDrafts] = useState<Record<string, string>>({});
+  const now = useNow();
+  const stamp = stampFromState(state, now);
+  const paused = Boolean(state.kpiSnapshot?.travaEnvioCotacoes?.ativa) || (now != null && now < new Date(2027, 0, 4));
 
-  const projects = useMemo(() => [...new Set(state.quotes.map((quote) => quote.project).filter(Boolean))].sort(), [state.quotes]);
-
-  const pool = view === "agir" ? quotesToAct(state) : view === "aguardando" ? quotesWaiting(state) : quotesClosed(state);
-  const visible = pool
-    .filter((quote) => {
-      const work = quoteWorkStatus(state, quote);
-      if (readyOnly && !quote.readyForPc) return false;
-      if ((companyId || localCompany) && quote.companyId !== (localCompany || companyId)) return false;
-      if ((project || localProject) && quote.project !== (localProject || project)) return false;
-      if (statusFilter && work.status !== statusFilter) return false;
-      const blob = `${quote.supplier} ${quote.project} ${quote.costCenter} ${quote.itemSummary} ${quote.items.map((item) => item.description).join(" ")}`;
-      return matchesQuery(blob, query);
-    })
-    .sort((a, b) => quoteUrgency(state, a) - quoteUrgency(state, b) || a.supplier.localeCompare(b.supplier, "pt-BR"));
-
-  const seen = new Set<string>();
-  const deduped = visible.filter((quote) => {
-    const key = subjectKey({
-      supplier: quote.supplier,
-      company: companyName(quote.companyId),
-      document: quote.id,
-      item: quote.itemSummary,
-    });
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
+  const visible = state.quotes.filter((quote) => {
+    if (companyId && quote.companyId !== companyId) return false;
+    if (project && quote.project !== project) return false;
+    const blob = `${quote.supplier} ${quote.project} ${quote.itemSummary}`;
+    return matchesQuery(blob, query);
   });
 
-  const groups = groupQuotes(deduped, companyName, state);
+  const needYou = visible.filter((quote) => {
+    const lane = quoteLane(state, quote, stamp);
+    return lane === "pedido" || lane === "vencida" || lane === "cadastro";
+  });
+  const expired = visible.filter((quote) => quoteLane(state, quote, stamp) === "vencida");
+  const waiting = visible.filter((quote) => quoteLane(state, quote, stamp) === "aguardando");
+  const closed = visible.filter((quote) => quoteLane(state, quote, stamp) === "encerrada");
+  const pedido = visible.filter((quote) => quoteLane(state, quote, stamp) === "pedido");
+  const cadastro = visible.filter((quote) => quoteLane(state, quote, stamp) === "cadastro");
+
+  const companies = useMemo(() => {
+    const ids = [...new Set(visible.map((quote) => quote.companyId))];
+    return state.companies.filter((company) => ids.includes(company.id));
+  }, [state.companies, visible]);
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold tracking-tight">Cotações</h2>
-          <p className="mt-0.5 text-sm text-[var(--muted)]">Tabela por fornecedor. Abra a linha para itens, comparativo e observações.</p>
-        </div>
-        <Segmented
-          value={view}
-          onChange={(next) => {
-            setView(next);
-            setStatusFilter("");
-          }}
-          options={[
-            { id: "agir", label: "Para agir", count: quotesToAct(state).length },
-            { id: "aguardando", label: "Aguardando", count: quotesWaiting(state).length },
-            { id: "encerradas", label: "Encerradas", count: quotesClosed(state).length },
-          ]}
-        />
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <select
-          className="h-8 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 text-[13px]"
-          value={localCompany}
-          onChange={(event) => setLocalCompany(event.target.value)}
-        >
-          <option value="">Todas as empresas</option>
-          {state.companies.map((company) => (
-            <option key={company.id} value={company.id}>
-              {company.name}
-            </option>
-          ))}
-        </select>
-        <select
-          className="h-8 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 text-[13px]"
-          value={localProject}
-          onChange={(event) => setLocalProject(event.target.value)}
-        >
-          <option value="">Todos os projetos</option>
-          {projects.map((item) => (
-            <option key={item} value={item}>
-              {item}
-            </option>
-          ))}
-        </select>
-        <select
-          className="h-8 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 text-[13px]"
-          value={statusFilter}
-          onChange={(event) => setStatusFilter(event.target.value as QuoteWorkStatus | "")}
-        >
-          <option value="">Todos os status</option>
-          <option value="vencido">Vencido</option>
-          <option value="pronto">Pronto para pedido</option>
-          <option value="recebido">Orçamento recebido</option>
-          <option value="aguardando">Aguardando</option>
-          <option value="pedido">Pedido emitido</option>
-          <option value="resolvido">Resolvido</option>
-          <option value="desconsiderado">Desconsiderado</option>
-        </select>
-        <p className="ml-auto text-[13px] text-[var(--muted)]">
-          {deduped.length} {deduped.length === 1 ? "cotação" : "cotações"}
+      <div>
+        <h2 className="text-xl font-semibold tracking-tight">Cotações</h2>
+        <p className="mt-1 text-[15px] text-[var(--muted)]">
+          {needYou.length} {needYou.length === 1 ? "cotação precisa" : "cotações precisam"} de você
+          <span className="text-[var(--rose)]"> · {expired.length} com proposta vencida</span>
+          <span> · {waiting.length} aguardando o fornecedor</span>
         </p>
-        {companyId || project || readyOnly || localCompany || localProject || statusFilter ? (
-          <button
-            type="button"
-            className="text-[13px] text-[var(--muted)] underline-offset-2 hover:underline"
-            onClick={() => {
-              setLocalCompany("");
-              setLocalProject("");
-              setStatusFilter("");
-              onClearFilter();
-            }}
-          >
-            Limpar filtros
-          </button>
-        ) : null}
       </div>
 
-      {state.quotes.length === 0 ? (
-        <Empty title="Nenhuma cotação no painel" detail="Quando o snapshot chegar, as cotações aparecem aqui em tabela." />
-      ) : deduped.length === 0 ? (
-        <Empty title="Nenhuma cotação nesta visão" detail="Troque a visão ou limpe um filtro." />
-      ) : (
-        <>
-          <div className="hidden overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)] md:block">
-            <table className="w-full table-fixed text-left text-[13px]">
-              <colgroup>
-                <col className="w-[16%]" />
-                <col className="w-[13%]" />
-                <col className="w-[14%]" />
-                <col className="w-[14%]" />
-                <col className="w-[10%]" />
-                <col className="w-[8%]" />
-                <col className="w-[11%]" />
-                <col className="w-[14%]" />
-              </colgroup>
-              <thead className="sticky top-0 bg-[var(--surface-2)] text-[11px] uppercase tracking-wide text-[var(--muted)]">
-                <tr>
-                  {["Fornecedor", "Empresa", "Projeto", "Itens", "Valor", "Validade", "Status", "Ação"].map((column) => (
-                    <th key={column} className="px-3 py-2 font-medium">
-                      {column}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {groups.map((group) => {
-                  const shut = collapsed[group.key];
-                  return (
-                    <Fragment key={group.key}>
-                      <tr className="border-t border-[var(--border)] bg-[var(--surface-2)]">
-                        <td colSpan={8} className="px-3 py-1.5">
-                          <button
-                            type="button"
-                            className="flex items-center gap-2 text-[13px] font-medium"
-                            onClick={() => setCollapsed((current) => ({ ...current, [group.key]: !current[group.key] }))}
-                          >
-                            <span className="text-[var(--faint)]">{shut ? "▸" : "▾"}</span>
-                            {group.supplier}
-                            <span className="font-normal text-[var(--muted)]">
-                              {group.quotes.length} {group.quotes.length === 1 ? "cotação" : "cotações"}
-                            </span>
-                          </button>
-                        </td>
-                      </tr>
-                      {shut
-                        ? null
-                        : group.quotes.map((quote) => (
-                            <QuoteRows
-                              key={quote.id}
-                              quote={quote}
-                              state={state}
-                              company={companyName(quote.companyId)}
-                              expanded={expanded === quote.id}
-                              ocOpen={ocOpen === quote.id}
-                              ocValue={ocDrafts[quote.id] ?? ""}
-                              busy={busyId === quote.id}
-                              onToggle={() => setExpanded((current) => (current === quote.id ? null : quote.id))}
-                              onOpen={() => onOpen({ kind: "quote", id: quote.id })}
-                              onCsv={onCsv}
-                              onAction={onAction}
-                              onOcOpen={() => setOcOpen(quote.id)}
-                              onOcChange={(value) => setOcDrafts((current) => ({ ...current, [quote.id]: value }))}
-                              onOcCancel={() => setOcOpen(null)}
-                              onOcConfirm={() => {
-                                const ocNumber = (ocDrafts[quote.id] ?? "").trim();
-                                void onAction(
-                                  { type: "quote_ordered", entityType: "quote", entityId: quote.id, ocNumber },
-                                  quote.id,
-                                  "Pedido registrado.",
-                                ).then((ok) => {
-                                  if (ok) setOcOpen(null);
-                                });
-                              }}
-                            />
-                          ))}
-                    </Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+      <section className="grid grid-cols-2 gap-2 xl:grid-cols-4">
+        <Kpi label="Aguardando pedido" value={pedido.length} />
+        <Kpi label="Proposta vencida" value={expired.length} tone="rose" />
+        <Kpi label="Aguardando cadastro" value={cadastro.length} />
+        <Kpi label="Aguardando orçamento" value={waiting.length} />
+      </section>
 
-          <div className="space-y-2 md:hidden">
-            {deduped.map((quote) => {
-              const work = quoteWorkStatus(state, quote);
-              return (
-                <article key={quote.id} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
-                  <button type="button" className="w-full text-left" onClick={() => onOpen({ kind: "quote", id: quote.id })}>
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="text-sm font-medium">{quote.supplier}</p>
-                      <StatusBadge status={work.status} label={work.label} />
-                    </div>
-                    <p className="mt-1 text-[13px] text-[var(--muted)]">
-                      {companyName(quote.companyId)}
-                      {displayText(quote.project) ? ` · ${quote.project}` : ""}
-                    </p>
-                    <p className="mt-1 text-[13px]">{quote.itemSummary}</p>
-                    {humanWarning(quote.budgetSummary) ?? humanWarning(quote.nextAction) ? (
-                      <p className="mt-1 text-[12px] text-[var(--amber)]">{humanWarning(quote.budgetSummary) ?? humanWarning(quote.nextAction)}</p>
-                    ) : null}
-                    {quote.totalCents > 0 ? <p className="mt-1 text-sm font-medium tabular-nums">{formatBRL(quote.totalCents)}</p> : null}
-                  </button>
-                </article>
-              );
-            })}
-          </div>
-        </>
+      {companyId || project ? (
+        <button type="button" className="min-h-10 text-[14px] text-[var(--blue)]" onClick={onClearFilter}>
+          Limpar filtro
+        </button>
+      ) : null}
+
+      {visible.length === 0 ? (
+        <Empty title="Nenhuma cotação nesta visão" detail="Quando o snapshot chegar, as cotações aparecem por empresa." />
+      ) : (
+        <div className="grid gap-3 xl:grid-cols-2 2xl:grid-cols-3">
+          {companies.map((company) => {
+            const rows = visible.filter((quote) => quote.companyId === company.id && (showClosed || quoteLane(state, quote, stamp) !== "encerrada"));
+            return (
+              <section key={company.id} className="cmd-card overflow-hidden" style={{ borderTop: `3px solid ${companyTone(company.name)}` }}>
+                <header className="flex items-center justify-between border-b border-[var(--border)] px-3 py-2">
+                  <h3 className="text-[15px] font-semibold">{company.name}</h3>
+                  <span className="text-[13px] text-[var(--faint)]">{rows.length}</span>
+                </header>
+                <div className="space-y-2 p-2">
+                  {OPEN_LANES.map((lane) => {
+                    const items = rows
+                      .filter((quote) => quoteLane(state, quote, stamp) === lane)
+                      .sort((a, b) => b.totalCents - a.totalCents);
+                    if (items.length === 0) return null;
+                    const key = `${company.id}:${lane}`;
+                    const shut = collapsed[key] ?? lane === "aguardando";
+                    return (
+                      <div key={lane}>
+                        <button
+                          type="button"
+                          className="flex min-h-10 w-full items-center justify-between rounded-md bg-[var(--surface-2)] px-3 text-left text-[14px] font-medium"
+                          onClick={() => setCollapsed((current) => ({ ...current, [key]: !shut }))}
+                        >
+                          <span>{shut ? "▸" : "▾"} {LANE_LABEL[lane]}</span>
+                          <span className="text-[var(--faint)]">{items.length}</span>
+                        </button>
+                        {shut
+                          ? null
+                          : items.map((quote) => (
+                              <QuoteCard
+                                key={quote.id}
+                                quote={quote}
+                                state={state}
+                                stamp={stamp}
+                                company={companyName(quote.companyId)}
+                                expanded={expanded === quote.id}
+                                paused={paused}
+                                busy={busyId === quote.id}
+                                onToggle={() => setExpanded((current) => (current === quote.id ? null : quote.id))}
+                                onOpen={() => onOpen({ kind: "quote", id: quote.id })}
+                                onCsv={onCsv}
+                                onAction={onAction}
+                              />
+                            ))}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+        </div>
       )}
+
+      <button type="button" className="min-h-10 text-[14px] text-[var(--blue)]" onClick={() => setShowClosed((value) => !value)}>
+        {showClosed ? "Ocultar encerradas" : `Ver encerradas (${closed.length})`}
+      </button>
     </div>
   );
 }
 
-function QuoteRows({
+function QuoteCard({
   quote,
   state,
+  stamp,
   company,
   expanded,
-  ocOpen,
-  ocValue,
+  paused,
   busy,
   onToggle,
   onOpen,
   onCsv,
   onAction,
-  onOcOpen,
-  onOcChange,
-  onOcCancel,
-  onOcConfirm,
 }: {
   quote: Quote;
   state: PanelState;
+  stamp: Date;
   company: string;
   expanded: boolean;
-  ocOpen: boolean;
-  ocValue: string;
+  paused: boolean;
   busy: boolean;
   onToggle: () => void;
   onOpen: () => void;
   onCsv: (quoteId: string, kind: "pc" | "cadastro") => Promise<void>;
   onAction: (payload: Record<string, unknown>, busyKey: string, success?: string) => Promise<boolean>;
-  onOcOpen: () => void;
-  onOcChange: (value: string) => void;
-  onOcCancel: () => void;
-  onOcConfirm: () => void;
 }) {
-  const work = quoteWorkStatus(state, quote);
-  const closed = CLOSED.has(work.status);
-  const warning = humanWarning(quote.budgetSummary) ?? humanWarning(quote.nextAction);
-  const validity = validityLabel(quote);
-  const primary = primaryAction(work.status);
+  const lane = quoteLane(state, quote, stamp);
+  const compare = comparisonLine(quote);
+  const titleName = supplierTitle(quote);
+  const until = quoteValidUntil(quote);
+  const value = quoteValue(quote);
+  const choose = needsSupplierChoice(quote);
 
   return (
-    <>
-      <tr className="border-t border-[var(--border)] hover:bg-[var(--surface-2)]">
-        <td className="px-3 py-2">
-          <button type="button" className="block max-w-full truncate text-left font-medium" onClick={onToggle}>
-            {quote.supplier}
-          </button>
-          {warning ? <p className="mt-0.5 text-[12px] leading-4 text-[var(--amber)]">{warning}</p> : null}
-        </td>
-        <td className="truncate px-3 py-2">
-          <span className="inline-flex max-w-full items-center gap-1.5">
-            <CompanyDot name={company} />
-            <span className="truncate">{company}</span>
-          </span>
-        </td>
-        <td className="truncate px-3 py-2">{displayText(quote.project) ?? "Sem projeto"}</td>
-        <td className="truncate px-3 py-2 text-[var(--muted)]">{quote.itemSummary}</td>
-        <td className="whitespace-nowrap px-3 py-2 tabular-nums">{quote.totalCents > 0 ? formatBRL(quote.totalCents) : "—"}</td>
-        <td className={`whitespace-nowrap px-3 py-2 ${work.status === "vencido" ? "text-[var(--rose)]" : "text-[var(--muted)]"}`}>{validity ?? "—"}</td>
-        <td className="px-3 py-2">
-          <StatusBadge status={work.status} label={work.label} />
-        </td>
-        <td className="px-2 py-2">
-          <div className="flex items-center justify-end gap-1">
-            {state.viewer.canWrite && !closed && primary === "pedido" ? (
-              <Button variant="primary" className="whitespace-nowrap" disabled={busy} onClick={onOcOpen}>
-                Pedido emitido
-              </Button>
-            ) : (
-              <Button onClick={onOpen}>Abrir</Button>
-            )}
-            {state.viewer.canWrite && !closed ? (
-              <Menu>
-                <MenuItem onClick={() => onAction({ type: "quote_resolved", entityType: "quote", entityId: quote.id }, quote.id, "Cotação resolvida.")}>
-                  Resolvido
-                </MenuItem>
-                <MenuItem onClick={() => onAction({ type: "quote_dismissed", entityType: "quote", entityId: quote.id }, quote.id, "Cotação desconsiderada.")}>
-                  Desconsiderar
-                </MenuItem>
-                <MenuItem onClick={onOcOpen}>Pedido emitido</MenuItem>
-                <MenuItem onClick={() => void onCsv(quote.id, "pc")}>CSV do pedido</MenuItem>
-                <MenuItem onClick={() => void onCsv(quote.id, "cadastro")}>CSV de cadastro</MenuItem>
-              </Menu>
-            ) : null}
-          </div>
-        </td>
-      </tr>
-      {ocOpen ? (
-        <tr className="border-t border-[var(--border)] bg-[var(--surface-2)]">
-          <td colSpan={8} className="px-3 py-2">
-            <form
-              className="flex flex-wrap items-end gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                onOcConfirm();
+    <article className={`mt-2 rounded-lg border bg-[#171624] p-3 ${lane === "vencida" ? "border-[var(--rose)]/50" : "border-[var(--border)]"}`}>
+      <button type="button" className="w-full text-left" onClick={onToggle}>
+        <p className="wrap-any text-[14px] uppercase tracking-wide text-[var(--faint)]" title={quote.supplier}>
+          {titleName}
+        </p>
+        <p className="wrap-any mt-1 text-[15px] font-semibold leading-5">{humanItem(quote)}</p>
+        {value ? <p className="mt-1 text-xl font-semibold tabular-nums">{value}</p> : null}
+        {compare && compare !== titleName ? <p className="wrap-any mt-1 text-[14px] text-[var(--muted)]">{compare}</p> : null}
+        {lane !== "aguardando" && lane !== "vencida" ? (
+          <p className="mt-1 text-[14px] text-[var(--muted)]">
+            O fornecedor respondeu
+            {until ? ` · validade ${until.toLocaleDateString("pt-BR")}${quote.validUntilEstimated ? " (estimada)" : ""}` : ""}.
+          </p>
+        ) : null}
+        <p className="mt-2 text-[14px] text-[var(--amber)]">Falta: {faltaLine(state, quote, stamp)}</p>
+        {lane === "vencida" && paused ? (
+          <p className="mt-1 text-[14px] text-[var(--muted)]">Envio de cotações pausado até 04/01/2027.</p>
+        ) : null}
+        <p className="mt-1 text-[14px] text-[var(--faint)]">
+          Quem resolve: Victor · {company}
+        </p>
+      </button>
+      {state.viewer.canWrite && lane !== "encerrada" ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {lane === "vencida" ? (
+            <Button variant="primary" disabled={busy} onClick={onOpen}>
+              Recotar
+            </Button>
+          ) : null}
+          {lane === "pedido" && !choose && quote.readyForPc ? (
+            <Button variant="primary" disabled={busy} onClick={() => void onCsv(quote.id, "pc")}>
+              Baixar CSV do pedido
+            </Button>
+          ) : null}
+          {lane === "cadastro" && !choose ? (
+            <Button variant="primary" disabled={busy} onClick={() => void onCsv(quote.id, "cadastro")}>
+              Baixar CSV de cadastro
+            </Button>
+          ) : null}
+          {choose && lane !== "vencida" ? (
+            <Button variant="primary" onClick={onOpen}>
+              Comparar
+            </Button>
+          ) : null}
+          {lane === "pedido" || lane === "cadastro" ? (
+            <Button
+              disabled={busy}
+              onClick={() => {
+                const ocNumber = window.prompt("Número da OC")?.trim();
+                if (!ocNumber) return;
+                void onAction({ type: "quote_ordered", entityType: "quote", entityId: quote.id, ocNumber }, quote.id, "Pedido registrado.");
               }}
             >
-              <label className="text-[12px] text-[var(--muted)]">
-                Número da OC
-                <input
-                  className="mt-1 block h-8 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 text-[13px]"
-                  value={ocValue}
-                  onChange={(event) => onOcChange(event.target.value)}
-                  required
-                />
-              </label>
-              <Button variant="primary" disabled={busy} type="submit">
-                Confirmar
-              </Button>
-              <Button onClick={onOcCancel}>Cancelar</Button>
-            </form>
-          </td>
-        </tr>
+              Fiz o pedido
+            </Button>
+          ) : null}
+        </div>
       ) : null}
       {expanded ? (
-        <tr className="border-t border-[var(--border)] bg-[var(--bg)]">
-          <td colSpan={8} className="px-4 py-3">
-            <QuoteDetail quote={quote} />
-          </td>
-        </tr>
+        <div className="mt-3 space-y-2 border-t border-[var(--border)] pt-3 text-[14px] leading-6 text-[var(--muted)]">
+          {displayText(quote.budgetSummary) ? <p className="wrap-any">{quote.budgetSummary}</p> : null}
+          {quote.items.map((item) => (
+            <p key={item.id} className="wrap-any">
+              {item.description} · {item.qty} {item.unit}
+            </p>
+          ))}
+        </div>
       ) : null}
-    </>
+    </article>
   );
 }
 
-function QuoteDetail({ quote }: { quote: Quote }) {
-  const note = displayText(quote.budgetSummary);
-  const warning = humanWarning(quote.budgetSummary);
+function Kpi({ label, value, tone }: { label: string; value: number; tone?: "rose" }) {
   return (
-    <div className="space-y-3">
-      {warning ? <p className="text-[13px] text-[var(--amber)]">{warning}</p> : null}
-      {note ? <p className="text-[13px] leading-6">{note}</p> : null}
-      {quote.doubtText ? <p className="text-[13px]">{quote.doubtText}</p> : null}
-      <div className="overflow-x-auto rounded-md border border-[var(--border)] bg-[var(--surface)]">
-        <table className="w-full text-left text-[12px]">
-          <thead className="bg-[var(--surface-2)] text-[var(--muted)]">
-            <tr>
-              {["Item", "Qtd", "Total"].map((column) => (
-                <th key={column} className="px-2 py-1.5 font-medium">
-                  {column}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {quote.items.map((item) => (
-              <tr key={item.id} className="border-t border-[var(--border)]">
-                <td className="px-2 py-1.5">{item.description}</td>
-                <td className="px-2 py-1.5">
-                  {item.qty} {item.unit}
-                </td>
-                <td className="px-2 py-1.5 tabular-nums">{item.totalCents ? formatBRL(item.totalCents) : "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {quote.comparisons.length > 0 ? (
-        <div className="overflow-x-auto rounded-md border border-[var(--border)] bg-[var(--surface)]">
-          <table className="w-full text-left text-[12px]">
-            <thead className="bg-[var(--surface-2)] text-[var(--muted)]">
-              <tr>
-                {["Fornecedor", "Total", "Frete", "Prazo", "Pagamento", "Validade"].map((column) => (
-                  <th key={column} className="px-2 py-1.5 font-medium">
-                    {column}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {quote.comparisons.map((row) => (
-                <tr key={row.id} className="border-t border-[var(--border)]">
-                  <td className="px-2 py-1.5">{row.supplier}</td>
-                  <td className="px-2 py-1.5">{displayText(row.total) ?? "—"}</td>
-                  <td className="px-2 py-1.5">{displayText(row.freight) ?? "—"}</td>
-                  <td className="px-2 py-1.5">{displayText(row.leadTime) ?? "—"}</td>
-                  <td className="px-2 py-1.5">{displayText(row.payment) ?? "—"}</td>
-                  <td className="px-2 py-1.5">{displayText(row.validity) ?? "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : null}
-      {humanSummary(quote.nextAction) ? <p className="text-[12px] text-[var(--muted)]">{humanSummary(quote.nextAction)}</p> : null}
+    <div className="cmd-card px-3 py-3">
+      <p className={`text-2xl font-semibold tabular-nums ${tone === "rose" ? "text-[var(--rose)]" : ""}`}>{value}</p>
+      <p className="text-[14px] text-[var(--muted)]">{label}</p>
     </div>
   );
 }
 
-function StatusBadge({ status, label }: { status: QuoteWorkStatus; label: string }) {
-  const tone = status === "vencido" ? "danger" : status === "pronto" ? "info" : status === "aguardando" ? "warn" : status === "pedido" || status === "resolvido" ? "ok" : "neutral";
-  return <Badge tone={tone}>{label}</Badge>;
-}
-
-function validityLabel(quote: Quote): string | null {
-  const fastener = fastenerValidity(quote);
-  if (fastener === "vencida") return "Venceu";
-  if (fastener === "valida") return "7 dias";
-  const fromComparison = quote.comparisons.find((row) => row.supplier === quote.supplier)?.validity ?? quote.comparisons[0]?.validity;
-  return formatDay(fromComparison);
-}
-
-function primaryAction(status: QuoteWorkStatus): "pedido" | "abrir" {
-  if (status === "pronto" || status === "vencido" || status === "recebido") return "pedido";
-  return "abrir";
-}
-
-function groupQuotes(quotes: Quote[], companyName: (id: string | null) => string, state: PanelState) {
-  const groups = new Map<string, { key: string; supplier: string; company: string; quotes: Quote[]; urgency: number }>();
-  for (const quote of quotes) {
-    const company = companyName(quote.companyId);
-    const key = `${quote.supplier}::${quote.companyId}`;
-    const current = groups.get(key) ?? { key, supplier: quote.supplier, company, quotes: [], urgency: 9 };
-    current.quotes.push(quote);
-    current.urgency = Math.min(current.urgency, quoteUrgency(state, quote));
-    groups.set(key, current);
-  }
-  return [...groups.values()].sort((a, b) => a.urgency - b.urgency || a.supplier.localeCompare(b.supplier, "pt-BR"));
-}
+export { quotesInLane };

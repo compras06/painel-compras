@@ -1,4 +1,5 @@
 import { isOlderThan48h } from "./format";
+import { csvReadyQuotes, quotesInLane, quotesNeedYou } from "./quotes-view";
 import { quoteWorkStatus } from "./quote-status";
 import {
   approvalCardBody,
@@ -71,7 +72,7 @@ export function buildInbox(state: PanelState): InboxItem[] {
       kind: "responder",
       title: publicLabel(doubt.title, publicLabel(doubt.supplier, humanSummary(doubt.question) ?? "Dúvida aberta")),
       detail: doubt.title ? humanSummary(doubt.question) : null,
-      meta: late ? "aberta há mais de 48 horas" : null,
+      meta: late ? "aberta há mais de 2 dias" : null,
       amountCents: 0,
       late,
       sort: late ? 0 : 3,
@@ -83,13 +84,13 @@ export function buildInbox(state: PanelState): InboxItem[] {
   for (const order of state.orders.filter((item) => item.status === "bloqueado")) {
     items.push({
       id: `o:${order.id}`,
-      kind: "decidir",
-      title: publicLabel(order.supplier, order.pcNumber),
+      kind: "acompanhar",
+      title: publicLabel(order.supplier, `PC ${order.pcNumber}`),
       detail: humanSummary(order.blockReason) ?? humanSummary(order.nextAction),
       meta: order.pcNumber,
       amountCents: order.totalCents,
-      late: true,
-      sort: 0,
+      late: isOlderThan48h(order.updatedAt),
+      sort: 1,
       order,
       quoteId: order.quoteId ?? undefined,
     });
@@ -98,20 +99,25 @@ export function buildInbox(state: PanelState): InboxItem[] {
   return items.sort((a, b) => a.sort - b.sort || a.title.localeCompare(b.title, "pt-BR"));
 }
 
-export function quotesToAct(state: PanelState): Quote[] {
-  return state.quotes.filter((quote) => {
-    const status = quoteWorkStatus(state, quote).status;
-    return status === "vencido" || status === "pronto" || status === "recebido";
-  });
+export function quotesToAct(state: PanelState, now: Date): Quote[] {
+  return quotesNeedYou(state, now);
 }
 
-export function quotesWaiting(state: PanelState): Quote[] {
-  return state.quotes.filter((quote) => quoteWorkStatus(state, quote).status === "aguardando");
+export function quotesToOrder(state: PanelState, now: Date): Quote[] {
+  return quotesInLane(state, "pedido", now);
 }
 
-export function quotesClosed(state: PanelState): Quote[] {
+export function quotesWaiting(state: PanelState, now: Date): Quote[] {
+  return quotesInLane(state, "aguardando", now);
+}
+
+export function quotesCsvReady(state: PanelState, now: Date): Quote[] {
+  return csvReadyQuotes(state, now);
+}
+
+export function quotesClosed(state: PanelState, now: Date): Quote[] {
   return state.quotes.filter((quote) => {
-    const status = quoteWorkStatus(state, quote).status;
+    const status = quoteWorkStatus(state, quote, now.getTime()).status;
     return status === "pedido" || status === "resolvido" || status === "desconsiderado";
   });
 }
@@ -120,21 +126,27 @@ export function blockedOrders(state: PanelState): PurchaseOrder[] {
   return state.orders.filter((order) => order.status === "bloqueado");
 }
 
-export function todayKpis(state: PanelState) {
+export function todayKpis(state: PanelState, now: Date) {
   const inbox = buildInbox(state);
-  const quotes = quotesToAct(state);
+  const quotes = quotesToOrder(state, now);
+  const csvs = quotesCsvReady(state, now);
+  const approvals = state.approvals.filter((item) => item.status === "pendente" && (item.kind === "aprovacao" || (item.kind == null && item.amountCents > 0)));
+  const pending = state.doubts.filter((item) => item.status === "aberta");
   const blocked = blockedOrders(state);
-  const waiting = quotesWaiting(state);
+  const waiting = quotesWaiting(state, now);
   return {
     inbox,
     quotes,
+    csvs,
+    approvals,
+    pending,
     blocked,
     waiting,
     cards: [
-      { id: "hoje" as const, label: "Para agir", value: inbox.length, hint: "Aprovações, dúvidas e PCs bloqueados" },
-      { id: "cotacoes" as const, label: "Cotações para agir", value: quotes.length, hint: "Prontas, recebidas ou vencidas" },
-      { id: "pedidos" as const, label: "PCs bloqueados", value: blocked.length, hint: "Pedidos que pedem decisão" },
-      { id: "aguardando" as const, label: "Aguardando fornecedor", value: waiting.length, hint: "Cotações sem retorno" },
+      { id: "cotacoes" as const, label: "Cotações pra pedir", value: quotes.length, hint: quotes.length ? "Orçado · aguardando pedido" : "Nada para pedir agora" },
+      { id: "csvs" as const, label: "CSVs prontos", value: csvs.length, hint: csvs.length ? "Baixar CSV do pedido" : "Nenhum CSV pronto" },
+      { id: "aprovacoes" as const, label: "Aprovações", value: approvals.length, hint: approvals.length ? "Esperando sua decisão" : "Nada para aprovar" },
+      { id: "pendencias" as const, label: "Pendências", value: pending.length, hint: pending.length ? "Dúvidas abertas" : "Nenhuma pendência" },
     ],
   };
 }

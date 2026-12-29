@@ -46,6 +46,21 @@ export type QuoteComparison = {
   brand: string | null;
 };
 
+export type QuoteProposal = {
+  supplier: string;
+  quoteNumber: string | null;
+  totalCents: number | null;
+  proposalDate: string | null;
+  validUntil: string | null;
+  validUntilEstimated: boolean;
+  status: string | null;
+};
+
+export type CompareGroup = {
+  id: string;
+  proposals: QuoteProposal[];
+};
+
 export type Quote = {
   id: string;
   companyId: string;
@@ -68,6 +83,13 @@ export type Quote = {
   paymentTerms: string | null;
   nature: string | null;
   updatedAt: string;
+  validUntil: string | null;
+  validUntilEstimated: boolean;
+  status: string | null;
+  compareGroup: CompareGroup | null;
+  proposalDate: string | null;
+  expired: boolean;
+  isFastener: boolean;
   items: QuoteItem[];
   comparisons: QuoteComparison[];
 };
@@ -305,12 +327,8 @@ export function ageLabel(iso: string, now = Date.now()): string {
   const ms = now - new Date(iso).getTime();
   if (Number.isNaN(ms) || ms < 0) return "agora";
   const hours = ms / 36e5;
-  if (hours < 1) return "há menos de 1 hora";
-  if (hours < 24) {
-    const whole = Math.floor(hours);
-    return whole === 1 ? "há 1 hora" : `há ${whole} horas`;
-  }
   const days = Math.floor(hours / 24);
+  if (days <= 0) return "hoje";
   return days === 1 ? "há 1 dia" : `há ${days} dias`;
 }
 
