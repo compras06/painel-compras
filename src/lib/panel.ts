@@ -6,6 +6,7 @@ import { ensureSeed } from "./seed";
 import type {
   AlltrackItem,
   Approval,
+  ApprovalKind,
   ApprovalStatus,
   Channel,
   Company,
@@ -25,6 +26,7 @@ import type {
   Scope,
   SyncMeta,
 } from "./types";
+import { approvalPrimaryAction } from "./types";
 import { alltrackConfigured, type AlltrackRemoteItem } from "./alltrack-api";
 
 type Actor = { name: string; sub: string };
@@ -151,7 +153,7 @@ export async function listPending(scope: Scope): Promise<PendingAction[]> {
 }
 
 export type ActionInput = {
-  type: "approve" | "refuse" | "save_edit" | "generate_csv" | "resolve_doubt" | "quote_resolved" | "quote_dismissed" | "quote_ordered";
+  type: "approve" | "refuse" | "save_edit" | "generate_csv" | "resolve_doubt" | "quote_resolved" | "quote_dismissed" | "quote_ordered" | "approval_resolved" | "approval_dismissed";
   entityType: "approval" | "quote" | "order" | "doubt";
   entityId: string;
   draftText?: string;
@@ -164,10 +166,10 @@ export async function applyAction(scope: Scope, actor: Actor, input: ActionInput
   await ensureSeed(scope);
   const entityId = internalId(scope, input.entityId);
 
-  if (input.type === "save_edit" || input.type === "approve" || input.type === "refuse") {
+  if (input.type === "save_edit" || input.type === "approve" || input.type === "refuse" || input.type === "approval_resolved" || input.type === "approval_dismissed") {
     if (input.entityType !== "approval") throw new Error("Ação de aprovação exige um card de aprovação.");
     const draft = input.draftText?.trim() ?? "";
-    if (input.type !== "refuse" && draft.length === 0) throw new Error("O texto do rascunho não pode ficar vazio.");
+    if (input.type === "approve" && draft.length === 0) throw new Error("O texto do rascunho não pode ficar vazio.");
     if (draft.length > 4000) throw new Error("O rascunho ultrapassa 4.000 caracteres.");
     await decideApproval(scope, actor, entityId, input.type, draft);
   } else if (input.type === "generate_csv") {
@@ -190,7 +192,7 @@ async function decideApproval(
   scope: Scope,
   actor: Actor,
   approvalId: string,
-  type: "save_edit" | "approve" | "refuse",
+  type: "save_edit" | "approve" | "refuse" | "approval_resolved" | "approval_dismissed",
   draft: string,
 ): Promise<void> {
   const rows = await sql<Record<string, unknown>>("select * from approvals where scope = $1 and id = $2", [scope, approvalId]);
@@ -216,7 +218,16 @@ async function decideApproval(
       return;
     }
 
-    const status: ApprovalStatus = type === "approve" ? "aprovado" : "recusado";
+    const kind = parseKind(current.kind);
+    const amount = Number(current.amount_cents ?? 0);
+    const rule = approvalPrimaryAction({ kind, actionLabel: current.action_label ? String(current.action_label) : null, amountCents: amount });
+    if ((type === "approve" || type === "refuse") && rule.type !== "approve") {
+      throw new Error("Este card não é uma aprovação. Marque como resolvido.");
+    }
+    if ((type === "approval_resolved" || type === "approval_dismissed") && rule.type === "approve") {
+      throw new Error("Este card pede aprovação ou recusa.");
+    }
+    const status: ApprovalStatus = type === "approve" ? "aprovado" : type === "refuse" ? "recusado" : "resolvido";
     await query(
       `update approvals
        set draft_text = $1, final_text = $1, status = $2, decision_by = $3, decision_at = $4, updated_at = $4
@@ -226,7 +237,11 @@ async function decideApproval(
     const detail =
       type === "approve"
         ? `Aprovado por ${actor.name}. Texto final gravado e enviado para a fila.`
-        : `Recusado por ${actor.name}.`;
+        : type === "refuse"
+          ? `Recusado por ${actor.name}.`
+          : type === "approval_dismissed"
+            ? `Desconsiderado por ${actor.name}.`
+            : `Resolvido por ${actor.name}.`;
     await insertHistory(query, scope, actor, "approval", approvalId, status, detail, nextText, now);
     await query(
       `insert into pending_actions (id, scope, action_type, entity_type, entity_id, payload, status, created_at)
@@ -248,7 +263,7 @@ async function decideApproval(
     );
   });
 
-  if (type === "approve" || type === "refuse") {
+  if (type === "approve" || type === "refuse" || type === "approval_resolved" || type === "approval_dismissed") {
     await notifyWebhook({
       type,
       entityType: "approval",
@@ -588,8 +603,8 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
       await query(
         `insert into approvals (
           id, scope, quote_id, channel, recipient, supplier, amount_cents, deadline, reason, refuse_consequence,
-          draft_text, status, decision_by, decision_at, final_text, company_id, project, cost_center, updated_at
-        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+          draft_text, status, decision_by, decision_at, final_text, company_id, project, cost_center, kind, action_label, updated_at
+        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
         [
           internalId(scope, approvalId),
           scope,
@@ -599,16 +614,18 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
           text(row.supplier, 160) ?? "não informado",
           Math.max(0, Math.round(Number(row.amountCents ?? 0))),
           text(row.deadline, 40) ?? "não informado",
-          text(row.reason, 500) ?? "não informado",
-          text(row.refuseConsequence, 500) ?? "não informado",
+          text(row.reason, 4000) ?? "",
+          text(row.refuseConsequence, 4000) ?? "",
           text(row.draftText, 4000) ?? "",
-          row.status === "aprovado" || row.status === "recusado" ? row.status : "pendente",
+          row.status === "aprovado" || row.status === "recusado" || row.status === "resolvido" ? row.status : "pendente",
           text(row.decisionBy, 120),
           text(row.decisionAt, 40),
           text(row.finalText, 4000),
           text(row.companyId, 40) ? internalId(scope, String(row.companyId)) : null,
           text(row.project, 160),
           text(row.costCenter, 40),
+          parseKind(row.kind),
+          text(row.actionLabel, 80) ?? text(row.action_label, 80),
           now,
         ],
       );
@@ -883,6 +900,8 @@ function mapApproval(scope: Scope, row: Record<string, unknown>): Approval {
     companyId: publicId(scope, row.company_id ? String(row.company_id) : null),
     project: row.project ? String(row.project) : null,
     costCenter: row.cost_center ? String(row.cost_center) : null,
+    kind: parseKind(row.kind),
+    actionLabel: row.action_label ? String(row.action_label) : null,
     updatedAt: iso(row.updated_at) ?? "",
   };
 }
@@ -1100,5 +1119,12 @@ function text(value: unknown, max: number): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   if (!trimmed) return null;
-  return trimmed.slice(0, max);
+  if (trimmed.length <= max) return trimmed;
+  const cut = trimmed.slice(0, max);
+  const boundary = cut.replace(/\s+\S*$/, "").trim();
+  return boundary || cut;
+}
+
+function parseKind(value: unknown): ApprovalKind | null {
+  return value === "aprovacao" || value === "decisao" || value === "acompanhamento" || value === "duvida" ? value : null;
 }

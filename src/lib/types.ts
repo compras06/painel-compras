@@ -2,7 +2,9 @@ export type Scope = "production" | "preview";
 
 export type QuoteStage = "orcado_aguardando_pc" | "aguardando_cadastro" | "aguardando_orcamento";
 
-export type ApprovalStatus = "pendente" | "aprovado" | "recusado";
+export type ApprovalStatus = "pendente" | "aprovado" | "recusado" | "resolvido";
+
+export type ApprovalKind = "aprovacao" | "decisao" | "acompanhamento" | "duvida";
 
 export type Channel = "whatsapp" | "email";
 
@@ -88,6 +90,8 @@ export type Approval = {
   companyId: string | null;
   project: string | null;
   costCenter: string | null;
+  kind: ApprovalKind | null;
+  actionLabel: string | null;
   updatedAt: string;
 };
 
@@ -237,6 +241,14 @@ export const STATUS_LABEL: Record<ApprovalStatus, string> = {
   pendente: "Pendente",
   aprovado: "Aprovado — na fila",
   recusado: "Recusado",
+  resolvido: "Resolvido",
+};
+
+export const KIND_LABEL: Record<ApprovalKind, string> = {
+  aprovacao: "Aprovação",
+  decisao: "Decisão",
+  acompanhamento: "Acompanhamento",
+  duvida: "Dúvida",
 };
 
 export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
@@ -261,30 +273,78 @@ export function formatBlockReason(reason: string | null | undefined, updatedAt?:
 export function isBlankField(value: string | null | undefined): boolean {
   if (value == null) return true;
   const trimmed = value.trim().toLowerCase();
-  return trimmed === "" || trimmed === "não informado" || trimmed === "nao informado" || trimmed === "-";
+  return (
+    trimmed === "" ||
+    trimmed === "não informado" ||
+    trimmed === "nao informado" ||
+    trimmed === "null" ||
+    trimmed === "undefined" ||
+    trimmed === "-" ||
+    trimmed === "—"
+  );
+}
+
+export function displayText(value: string | null | undefined): string | null {
+  if (isBlankField(value)) return null;
+  return value!.trim();
+}
+
+export function withoutRepeatedTitle(title: string, text: string): string {
+  const head = title.trim();
+  const body = text.trim();
+  if (!head || !body) return body;
+  if (body.toLocaleLowerCase("pt-BR").startsWith(head.toLocaleLowerCase("pt-BR"))) {
+    return body.slice(head.length).replace(/^[\s:—–-]+/, "").trim();
+  }
+  return body;
+}
+
+export function ageLabel(iso: string, now = Date.now()): string {
+  const ms = now - new Date(iso).getTime();
+  if (Number.isNaN(ms) || ms < 0) return "agora";
+  const hours = ms / 36e5;
+  if (hours < 1) return "há menos de 1 hora";
+  if (hours < 24) {
+    const whole = Math.floor(hours);
+    return whole === 1 ? "há 1 hora" : `há ${whole} horas`;
+  }
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "há 1 dia" : `há ${days} dias`;
+}
+
+export function approvalPrimaryAction(approval: {
+  kind: ApprovalKind | null;
+  actionLabel: string | null;
+  amountCents: number;
+}): { type: "approve" | "approval_resolved"; label: string; allowRefuse: boolean; allowDismiss: boolean } {
+  const custom = displayText(approval.actionLabel);
+  if (approval.kind === "acompanhamento" || approval.kind === "duvida") {
+    return { type: "approval_resolved", label: custom ?? "Marcar resolvido", allowRefuse: false, allowDismiss: true };
+  }
+  if (approval.kind === "aprovacao" || (approval.kind == null && approval.amountCents > 0)) {
+    return { type: "approve", label: custom ?? "Aprovar", allowRefuse: true, allowDismiss: false };
+  }
+  return { type: "approval_resolved", label: custom ?? "Marcar resolvido", allowRefuse: false, allowDismiss: true };
 }
 
 export function missingField(value: string | null | undefined): boolean {
   return isBlankField(value);
 }
 
-export function approvalCardTitle(approval: { id: string; supplier: string; reason: string }): string {
+export function approvalCardTitle(approval: { id: string; supplier: string; reason: string; project?: string | null; costCenter?: string | null }): string {
   if (!isBlankField(approval.supplier)) return approval.supplier.trim();
   const summary = approval.reason?.trim() ?? "";
-  if (isBlankField(summary)) return approval.id;
-  const head = summary.split(" — ")[0]?.trim();
-  return head || summary;
+  if (!isBlankField(summary)) {
+    return summary.split(/(?<=[.!?])\s+/)[0]?.trim() || summary;
+  }
+  const fallback = [approval.project, approval.costCenter].map((part) => displayText(part)).filter(Boolean).join(" · ");
+  return fallback || approval.id;
 }
 
 export function approvalCardBody(approval: { supplier: string; reason: string }, title: string): string | null {
   const summary = approval.reason?.trim() ?? "";
   if (isBlankField(summary)) return null;
-  if (!isBlankField(approval.supplier)) return summary;
-  if (summary === title) return null;
-  const prefix = `${title} — `;
-  if (summary.startsWith(prefix)) {
-    const rest = summary.slice(prefix.length).trim();
-    return rest || null;
-  }
-  return summary;
+  const cleaned = withoutRepeatedTitle(title, summary);
+  if (!cleaned || cleaned === title) return null;
+  return cleaned;
 }

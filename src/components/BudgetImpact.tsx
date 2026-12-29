@@ -38,24 +38,30 @@ export function BudgetImpactCard({
         </div>
       </div>
       <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
-        <div>
-          <dt className="text-[var(--muted)]">Target</dt>
-          <dd>{impact.targetCents == null ? "não informado" : formatBRL(impact.targetCents)}</dd>
-        </div>
-        <div>
-          <dt className="text-[var(--muted)]">Já gasto</dt>
-          <dd>{formatBRL(impact.spentCents)}</dd>
-        </div>
-        <div>
-          <dt className="text-[var(--muted)]">+ Esta compra</dt>
-          <dd>{formatBRL(thisPurchaseCents)}</dd>
-        </div>
-        <div>
-          <dt className="text-[var(--muted)]">= Saldo restante</dt>
-          <dd className={impact.remainingCents == null ? "" : impact.over ? "text-[var(--rose)]" : "text-[var(--ok)]"}>
-            {impact.remainingCents == null ? "sem target" : formatBRL(impact.remainingCents)}
-          </dd>
-        </div>
+        {impact.targetCents ? (
+          <div>
+            <dt className="text-[var(--muted)]">Target</dt>
+            <dd>{formatBRL(impact.targetCents)}</dd>
+          </div>
+        ) : null}
+        {impact.spentCents ? (
+          <div>
+            <dt className="text-[var(--muted)]">Já gasto</dt>
+            <dd>{formatBRL(impact.spentCents)}</dd>
+          </div>
+        ) : null}
+        {thisPurchaseCents > 0 ? (
+          <div>
+            <dt className="text-[var(--muted)]">+ Esta compra</dt>
+            <dd>{formatBRL(thisPurchaseCents)}</dd>
+          </div>
+        ) : null}
+        {impact.remainingCents != null && impact.targetCents ? (
+          <div>
+            <dt className="text-[var(--muted)]">= Saldo restante</dt>
+            <dd className={impact.over ? "text-[var(--rose)]" : "text-[var(--ok)]"}>{formatBRL(impact.remainingCents)}</dd>
+          </div>
+        ) : null}
       </dl>
     </section>
   );

@@ -3,7 +3,7 @@ import { asRecord, asString, badRequest, json, readJson } from "@/lib/http";
 import { applyAction, loadState, type ActionInput } from "@/lib/panel";
 import { takeActionSlot } from "@/lib/rate-limit";
 
-const TYPES = new Set(["approve", "refuse", "save_edit", "generate_csv", "resolve_doubt", "quote_resolved", "quote_dismissed", "quote_ordered"]);
+const TYPES = new Set(["approve", "refuse", "save_edit", "generate_csv", "resolve_doubt", "quote_resolved", "quote_dismissed", "quote_ordered", "approval_resolved", "approval_dismissed"]);
 const ENTITIES = new Set(["approval", "quote", "order", "doubt"]);
 
 export async function POST(request: Request) {

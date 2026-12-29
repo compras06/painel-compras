@@ -245,8 +245,8 @@ export function QuotesBoard({
                           {quote.project} · {quote.costCenter}
                         </p>
                         <p className="mt-2 text-sm">
-                          <span className="font-semibold">{quote.totalCents ? formatBRL(quote.totalCents) : "Valor não informado"}</span>
-                          <span className="text-[var(--muted)]"> · {validity}</span>
+                          {quote.totalCents > 0 ? <span className="font-semibold">{formatBRL(quote.totalCents)}</span> : null}
+                          {validity ? <span className="text-[var(--muted)]">{quote.totalCents > 0 ? " · " : ""}{validity}</span> : null}
                         </p>
                         <p className="mt-1 text-sm text-[var(--muted)]">{quote.nextAction}</p>
                       </button>
@@ -333,10 +333,10 @@ function ComparisonStrip({ quote }: { quote: Quote }) {
         <article key={row.id} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs">
           <p className="font-medium">{row.supplier}</p>
           <p className="mt-1 text-[var(--muted)]">
-            {row.total || "não informado"} · frete {row.freight || "não informado"} · {row.leadTime || "prazo não informado"}
+            {[row.total, row.freight ? `frete ${row.freight}` : null, row.leadTime].filter((value) => value && value !== "não informado").join(" · ")}
           </p>
           <p className="mt-1 text-[var(--muted)]">
-            {row.payment || "pagamento não informado"} · validade {row.validity || "não informada"}
+            {[row.payment, row.validity ? `validade ${row.validity}` : null].filter((value) => value && value !== "não informado" && value !== "não informada").join(" · ")}
           </p>
         </article>
       ))}
@@ -357,11 +357,11 @@ function ComparisonStrip({ quote }: { quote: Quote }) {
           {quote.comparisons.map((row) => (
             <tr key={row.id} className="border-t border-[var(--border)]">
               <td className="px-3 py-2">{row.supplier}</td>
-              <td className="px-3 py-2">{row.total || "não informado"}</td>
-              <td className="px-3 py-2">{row.freight || "não informado"}</td>
-              <td className="px-3 py-2">{row.leadTime || "não informado"}</td>
-              <td className="px-3 py-2">{row.payment || "não informado"}</td>
-              <td className="px-3 py-2">{row.validity || "não informado"}</td>
+              <td className="px-3 py-2">{row.total && row.total !== "não informado" ? row.total : ""}</td>
+              <td className="px-3 py-2">{row.freight && row.freight !== "não informado" ? row.freight : ""}</td>
+              <td className="px-3 py-2">{row.leadTime && row.leadTime !== "não informado" ? row.leadTime : ""}</td>
+              <td className="px-3 py-2">{row.payment && row.payment !== "não informado" ? row.payment : ""}</td>
+              <td className="px-3 py-2">{row.validity && row.validity !== "não informado" ? row.validity : ""}</td>
             </tr>
           ))}
         </tbody>
@@ -391,7 +391,7 @@ function validityLabel(quote: Quote): string {
   if (fastener === "valida") return "Válida · fixador vale 7 dias";
   const fromComparison = quote.comparisons.find((row) => row.supplier === quote.supplier)?.validity ?? quote.comparisons[0]?.validity;
   if (fromComparison && fromComparison !== "não informado") return `Validade ${fromComparison}`;
-  return "Validade não informada";
+  return "";
 }
 
 function groupQuotes(quotes: Quote[], companyName: (id: string | null) => string, state: PanelState) {
