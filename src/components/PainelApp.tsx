@@ -12,6 +12,8 @@ import { formatBRL, formatDateTime } from "@/lib/format";
 import { cleanHistoryDetail, formatDay, humanSummary, publicLabel, relativeAndAbsolute } from "@/lib/copy";
 import { alltrackNeedsAction } from "@/lib/home";
 import { blockedOrders, todayKpis } from "@/lib/inbox";
+import { quotesNeedYou, stampFromState } from "@/lib/quotes-view";
+import { useNow } from "@/lib/use-now";
 import { matchesQuery, searchPanel, type SearchHit } from "@/lib/search";
 import {
   ORDER_STATUS_LABEL,
@@ -23,16 +25,18 @@ import {
   type PurchaseOrder,
 } from "@/lib/types";
 
-type Section = "hoje" | "cotacoes" | "pedidos" | "alltrack" | "historico" | "indicadores";
+type Section = "hoje" | "depende" | "cotacoes" | "pedidos" | "alltrack" | "historico" | "indicadores";
 type DrawerTab = "resumo" | "comparativo" | "arquivos" | "historico";
 type ListFilter = "prontas" | "aguardando" | "bloqueados" | null;
 
-const NAV: { id: Section; label: string }[] = [
-  { id: "hoje", label: "Hoje" },
-  { id: "cotacoes", label: "Cotações" },
-  { id: "pedidos", label: "Pedidos / PCs" },
-  { id: "alltrack", label: "Alltrack" },
-  { id: "historico", label: "Histórico" },
+const NAV: { id: Section; label: string; group: "operacao" | "monitor" }[] = [
+  { id: "hoje", label: "Início", group: "operacao" },
+  { id: "depende", label: "Depende de você", group: "operacao" },
+  { id: "cotacoes", label: "Cotações", group: "operacao" },
+  { id: "pedidos", label: "PCs", group: "operacao" },
+  { id: "historico", label: "Resolvidos", group: "operacao" },
+  { id: "alltrack", label: "Alltrack", group: "monitor" },
+  { id: "indicadores", label: "Indicadores", group: "monitor" },
 ];
 
 export function PainelApp() {
@@ -54,6 +58,7 @@ export function PainelApp() {
   const [notice, setNotice] = useState<string | null>(null);
   const [usersOpen, setUsersOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const now = useNow();
 
   const load = useCallback(async () => {
     const response = await fetch("/api/state", { cache: "no-store" });
@@ -255,6 +260,10 @@ export function PainelApp() {
       setSection("historico");
       return;
     }
+    if (target.kind === "aprovacoes" || target.kind === "pendencias") {
+      setSection("depende");
+      return;
+    }
     setSection("hoje");
   }
 
@@ -297,51 +306,29 @@ export function PainelApp() {
   }
 
   const companyName = (id: string | null) => state.companies.find((company) => company.id === id)?.name ?? "";
-  const kpis = todayKpis(state);
+  const stamp = stampFromState(state, now);
+  const kpis = todayKpis(state, stamp);
+  const sources = sourcePills(state, stamp);
+  const paused = Boolean(state.kpiSnapshot?.travaEnvioCotacoes?.ativa) || (now != null && now < new Date(2027, 0, 4));
+  const nextSync = nextSyncClock(state.sync.lastSyncAt);
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[var(--bg)] text-[var(--text)]">
-      {menuOpen ? <button type="button" aria-label="Fechar menu" className="fixed inset-0 z-30 bg-black/30 lg:hidden" onClick={() => setMenuOpen(false)} /> : null}
-
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 flex h-screen w-56 flex-col border-r border-[var(--border)] bg-[var(--sidebar)] transition-transform lg:static lg:translate-x-0 ${
-          menuOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
-      >
-        <div className="px-4 py-4">
-          <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--faint)]">Grupo Alltech</p>
-          <h1 className="mt-1 text-[15px] font-semibold">Painel Compras</h1>
+    <div className="flex h-screen flex-col overflow-hidden text-[var(--text)]">
+      <header className="z-20 shrink-0 border-b border-[var(--border)] bg-[rgb(11_10_16_/_0.9)] px-3 py-2 backdrop-blur sm:px-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="mr-2 text-[14px] font-semibold tracking-[0.14em]">PAINEL COMPRAS</p>
+          {sources.map((source) => (
+            <StatusPill key={source.label} label={source.label} ok={source.ok} warn={source.warn} detail={source.detail} />
+          ))}
+          <span className="ml-auto text-[14px] tabular-nums text-[var(--muted)]">
+            {now ? clock(now.toISOString()) : "—"} · dados {clock(state.sync.lastSyncAt)}
+            {nextSync ? ` · próx. ${nextSync}` : ""}
+          </span>
+          {paused ? (
+            <span className="rounded-md bg-[var(--amber-bg)] px-2 py-1 text-[13px] text-[var(--amber)]">Pausa geral</span>
+          ) : null}
         </div>
-        <nav className="flex flex-1 flex-col gap-0.5 px-2">
-          {NAV.map((item) => {
-            const count = item.id === "hoje" ? kpis.inbox.length : item.id === "pedidos" ? blockedOrders(state).length : null;
-            const active = section === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => goToSection(item.id)}
-                className={`flex h-8 items-center justify-between rounded-md px-2.5 text-left text-[13px] ${
-                  active ? "bg-[var(--surface)] font-medium text-[var(--text)] shadow-[var(--shadow)]" : "text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
-                }`}
-              >
-                <span>{item.label}</span>
-                {count ? <span className="tabular-nums text-[11px] text-[var(--faint)]">{count}</span> : null}
-              </button>
-            );
-          })}
-        </nav>
-        <div className="border-t border-[var(--border)] p-3">
-          <p className="truncate text-[12px] text-[var(--muted)]">{state.viewer.name}</p>
-          <p className="text-[11px] text-[var(--faint)]">{state.sampleData ? "Dados de demonstração" : "Sincronizado"}</p>
-        </div>
-      </aside>
-
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="z-20 flex h-12 shrink-0 items-center gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-3 sm:px-4">
-          <Button className="lg:hidden" onClick={() => setMenuOpen(true)} aria-label="Abrir menu">
-            Menu
-          </Button>
+        <div className="mt-2 flex items-center gap-2">
           <div className="relative min-w-0 flex-1">
             <input
               ref={searchRef}
@@ -352,10 +339,10 @@ export function PainelApp() {
               }}
               onFocus={() => setSearchOpen(true)}
               placeholder="Buscar"
-              className="h-8 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 text-[13px] placeholder:text-[var(--faint)]"
+              className="min-h-10 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 text-[14px] placeholder:text-[var(--faint)]"
               aria-label="Busca global"
             />
-            <span className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 text-[10px] text-[var(--faint)] sm:inline">Ctrl+K</span>
+            <span className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 text-[12px] text-[var(--faint)] sm:inline">Ctrl+K</span>
             {searchOpen && query.trim() ? (
               <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-lg">
                 {hits.length === 0 ? (
@@ -425,11 +412,37 @@ export function PainelApp() {
               if (file) void importSnapshot(file);
             }}
           />
-        </header>
+        </div>
+        {attentionText(state, stamp) ? (
+          <div className="mt-2 rounded-lg border border-[var(--rose)]/50 border-l-4 border-l-[var(--rose)] bg-[rgb(63_21_32_/_0.55)] px-3 py-2 text-[14px]">
+            <p className="font-semibold text-[var(--rose)]">Atenção</p>
+            <p className="text-[var(--muted)]">{attentionText(state, stamp)}</p>
+          </div>
+        ) : null}
+        <nav className="mt-2 hidden gap-3 overflow-x-auto pb-1 text-[14px] lg:flex">
+          <span className="shrink-0 self-center text-[14px] uppercase tracking-[0.12em] text-[var(--faint)]">Operação</span>
+          {NAV.filter((item) => item.group === "operacao").map((item) => (
+            <TabButton key={item.id} item={item} active={section === item.id} count={tabCount(item.id, state, kpis, stamp)} onClick={() => goToSection(item.id)} />
+          ))}
+          <span className="shrink-0 self-center text-[14px] uppercase tracking-[0.12em] text-[var(--faint)]">Monitoramento</span>
+          {NAV.filter((item) => item.group === "monitor").map((item) => (
+            <TabButton key={item.id} item={item} active={section === item.id} count={tabCount(item.id, state, kpis, stamp)} onClick={() => goToSection(item.id)} />
+          ))}
+        </nav>
+      </header>
 
         <main className="panel-scroll min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-4 pb-20 sm:px-5 lg:pb-5">
-          {section === "hoje" ? (
-            <HomeView state={state} drafts={drafts} busyId={busyId} companyName={companyName} onNavigate={openHomeTarget} onOpen={openDrawer} onAction={runAction} />
+          {section === "hoje" || section === "depende" ? (
+            <HomeView
+              state={state}
+              drafts={drafts}
+              busyId={busyId}
+              mode={section === "depende" ? "depende" : "inicio"}
+              companyName={companyName}
+              onNavigate={openHomeTarget}
+              onOpen={openDrawer}
+              onAction={runAction}
+            />
           ) : null}
           {section === "indicadores" ? (
             <IndicadoresView
@@ -470,21 +483,34 @@ export function PainelApp() {
           {section === "historico" ? <HistoryView state={state} query={query} /> : null}
         </main>
 
-        <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border)] bg-[var(--surface)] px-1 py-1 lg:hidden">
-          <div className="grid grid-cols-5 gap-0.5">
-            {NAV.map((item) => (
+        <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border)] bg-[rgb(11_10_16_/_0.94)] px-1 py-1 lg:hidden">
+          <div className="grid grid-cols-5 gap-1">
+            {NAV.filter((item) => item.id !== "historico" && item.group === "operacao").map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => goToSection(item.id)}
-                className={`rounded-md px-0.5 py-2 text-center text-[11px] ${section === item.id ? "bg-[var(--surface-2)] font-medium" : "text-[var(--muted)]"}`}
+                className={`min-h-10 rounded-md px-1 py-2 text-center text-[14px] leading-4 ${section === item.id ? "bg-[var(--amber)] font-medium text-[#1a1204]" : "text-[var(--muted)]"}`}
               >
-                {item.label.replace(" / PCs", "")}
+                {item.id === "depende" ? "Depende" : item.label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => setMenuOpen((open) => !open)}
+              className={`min-h-10 rounded-md px-1 py-2 text-center text-[14px] leading-4 ${section === "alltrack" || section === "indicadores" || section === "historico" ? "bg-[var(--amber)] font-medium text-[#1a1204]" : "text-[var(--muted)]"}`}
+            >
+              Mais
+            </button>
           </div>
+          {menuOpen ? (
+            <div className="mt-1 grid grid-cols-3 gap-1 px-1 pb-1">
+              <button type="button" className="min-h-10 rounded-md bg-[var(--surface-2)] text-[14px]" onClick={() => goToSection("historico")}>Resolvidos</button>
+              <button type="button" className="min-h-10 rounded-md bg-[var(--surface-2)] text-[14px]" onClick={() => goToSection("alltrack")}>Alltrack</button>
+              <button type="button" className="min-h-10 rounded-md bg-[var(--surface-2)] text-[14px]" onClick={() => goToSection("indicadores")}>Indicadores</button>
+            </div>
+          ) : null}
         </nav>
-      </div>
 
       {notice ? (
         <div className="fixed bottom-20 left-1/2 z-[60] -translate-x-1/2 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm shadow-lg lg:bottom-4">{notice}</div>
@@ -496,6 +522,117 @@ export function PainelApp() {
         <DetailDrawer state={state} target={drawer} tab={drawerTab} onTab={setDrawerTab} onClose={() => setDrawer(null)} companyName={companyName} onCsv={downloadCsv} drafts={drafts} onDraft={(id, value) => setDrafts((current) => ({ ...current, [id]: value }))} onAction={runAction} busyId={busyId} />
       ) : null}
     </div>
+  );
+}
+
+function cleanCode(value: string): string {
+  return value.replace(/["“”]/g, "").replace(/\*+/g, " ").replace(/\s{2,}/g, " ").trim() || value;
+}
+
+function cleanAlltrackText(value: string): string {
+  return cleanCode(value);
+}
+
+function clock(iso: string | null): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+}
+
+function attentionText(state: PanelState, now: Date): string | null {
+  const notes: string[] = [];
+  if (!state.sync.lastSyncAt) notes.push("Ainda não há sincronização. Os dados podem estar velhos.");
+  else if (now.getTime() - new Date(state.sync.lastSyncAt).getTime() > 2 * 86_400_000) {
+    notes.push("A sincronização atrasou. Os dados podem estar velhos.");
+  }
+  return notes.length ? notes.join(" ") : null;
+}
+
+function tabCount(id: Section, state: PanelState, kpis: ReturnType<typeof todayKpis>, stamp: Date): number | null {
+  if (id === "hoje") return kpis.inbox.filter((item) => item.late || item.kind === "aprovar" || item.kind === "responder").length || kpis.inbox.length;
+  if (id === "depende") return kpis.inbox.length;
+  if (id === "cotacoes") return quotesNeedYou(state, stamp).length;
+  if (id === "pedidos") return blockedOrders(state).length;
+  return null;
+}
+
+function StatusPill({ label, ok, warn, detail }: { label: string; ok: boolean; warn?: boolean; detail: string }) {
+  const color = ok ? "bg-[var(--ok)]" : warn ? "bg-[var(--amber)]" : "bg-[var(--rose)]";
+  return (
+    <span className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[13px]">
+      <span className={`h-2 w-2 rounded-full ${color}`} />
+      {label}
+      <span className="text-[var(--faint)]">{detail}</span>
+    </span>
+  );
+}
+
+function latestIso(values: Array<string | null | undefined>): string | null {
+  const stamps = values
+    .map((value) => (value ? new Date(value).getTime() : NaN))
+    .filter((value) => Number.isFinite(value));
+  if (stamps.length === 0) return null;
+  return new Date(Math.max(...stamps)).toISOString();
+}
+
+function sourceHealth(iso: string | null, now: Date): { ok: boolean; warn: boolean; detail: string } {
+  if (!iso) return { ok: false, warn: true, detail: "sem leitura" };
+  const age = now.getTime() - new Date(iso).getTime();
+  return {
+    ok: age <= 24 * 86_400_000,
+    warn: age > 24 * 86_400_000 && age <= 3 * 86_400_000,
+    detail: clock(iso),
+  };
+}
+
+function sourcePills(state: PanelState, now: Date) {
+  const whatsapp = latestIso([
+    ...state.approvals.filter((item) => item.channel === "whatsapp").map((item) => item.updatedAt),
+    ...state.history.filter((event) => /whatsapp/i.test(`${event.action} ${event.detail}`)).map((event) => event.createdAt),
+  ]);
+  const outlook = latestIso([
+    ...state.approvals.filter((item) => item.channel === "email").map((item) => item.updatedAt),
+    ...state.history.filter((event) => /email|outlook/i.test(`${event.action} ${event.detail}`)).map((event) => event.createdAt),
+  ]);
+  const orders = latestIso(state.orders.map((item) => item.updatedAt));
+  const alltrack = latestIso(state.alltrack.map((item) => item.updatedAt));
+  return [
+    { label: "WhatsApp", ...sourceHealth(whatsapp, now) },
+    { label: "Outlook", ...sourceHealth(outlook, now) },
+    { label: "SC7", ...sourceHealth(orders, now) },
+    { label: "SE2", ...sourceHealth(orders, now) },
+    { label: "Alltrack", ...sourceHealth(alltrack ?? state.sync.lastSyncAt, now) },
+  ];
+}
+
+function nextSyncClock(lastSyncAt: string | null): string | null {
+  if (!lastSyncAt) return null;
+  const next = new Date(new Date(lastSyncAt).getTime() + 30 * 60_000);
+  if (Number.isNaN(next.getTime())) return null;
+  return clock(next.toISOString());
+}
+
+function TabButton({
+  item,
+  active,
+  count,
+  onClick,
+}: {
+  item: { id: Section; label: string };
+  active: boolean;
+  count: number | null;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`min-h-10 shrink-0 border-b-2 px-1 ${active ? "border-[var(--amber)] font-medium text-[var(--text)]" : "border-transparent text-[var(--muted)]"}`}
+    >
+      {item.label}
+      {count ? <span className="ml-1 tabular-nums text-[var(--faint)]">{count}</span> : null}
+    </button>
   );
 }
 
@@ -525,8 +662,8 @@ function OrdersView({
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold tracking-tight">Pedidos / PCs</h2>
-          <p className="mt-0.5 text-sm text-[var(--muted)]">Bloqueios, emissões e pedidos já enviados.</p>
+          <h2 className="text-xl font-semibold tracking-tight">PCs</h2>
+          <p className="mt-0.5 text-[15px] text-[var(--muted)]">Bloqueios, emissões e pedidos já enviados.</p>
         </div>
         <Segmented
           value={blockedOnly ? "abertos" : view}
@@ -545,9 +682,9 @@ function OrdersView({
       {visible.length === 0 ? (
         <Empty title="Nenhum pedido nesta visão" detail="Os PCs sincronizados aparecem aqui." />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
-          <table className="hidden w-full table-fixed text-left text-[13px] md:table">
-            <thead className="bg-[var(--surface-2)] text-[11px] uppercase tracking-wide text-[var(--muted)]">
+        <div className="cmd-card overflow-hidden">
+          <table className="hidden w-full text-left text-[14px] md:table">
+            <thead className="bg-[var(--surface-2)] text-[13px] uppercase tracking-wide text-[var(--muted)]">
               <tr>
                 {["PC", "Fornecedor", "Empresa", "Projeto", "Valor", "Status"].map((column) => (
                   <th key={column} className="px-3 py-2 font-medium">
@@ -560,15 +697,15 @@ function OrdersView({
               {visible.map((order) => (
                 <tr key={order.id} className="cursor-pointer border-t border-[var(--border)] hover:bg-[var(--surface-2)]" onClick={() => onOpen({ kind: "order", id: order.id })}>
                   <td className="px-3 py-2 font-medium">{order.pcNumber}</td>
-                  <td className="truncate px-3 py-2" title={order.supplier}>{publicLabel(order.supplier, "Fornecedor")}</td>
-                  <td className="truncate px-3 py-2">
+                  <td className="wrap-any px-3 py-2">{publicLabel(order.supplier, "Fornecedor")}</td>
+                  <td className="px-3 py-2">
                     <span className="inline-flex max-w-full items-center gap-1.5">
                       <CompanyDot name={companyName(order.companyId)} />
-                      <span className="truncate">{companyName(order.companyId)}</span>
+                      <span>{companyName(order.companyId)}</span>
                     </span>
                   </td>
-                  <td className="px-3 py-2">{displayText(order.project) ?? "Sem projeto"}</td>
-                  <td className="px-3 py-2 tabular-nums">{order.totalCents > 0 ? formatBRL(order.totalCents) : "Sem valor"}</td>
+                  <td className="px-3 py-2">{displayText(order.project) ?? "—"}</td>
+                  <td className="px-3 py-2 tabular-nums">{order.totalCents > 0 ? formatBRL(order.totalCents) : "—"}</td>
                   <td className="px-3 py-2">
                     <Badge tone={order.status === "bloqueado" ? "danger" : order.status === "emitido" ? "ok" : "neutral"}>{order.status === "aguardando_emissao" ? "A emitir" : ORDER_STATUS_LABEL[order.status]}</Badge>
                   </td>
@@ -580,11 +717,11 @@ function OrdersView({
             {visible.map((order) => (
               <button key={order.id} type="button" className="w-full rounded-md border border-[var(--border)] p-3 text-left" onClick={() => onOpen({ kind: "order", id: order.id })}>
                 <div className="flex items-start justify-between gap-2">
-                  <p className="text-sm font-medium">{order.pcNumber}</p>
+                  <p className="text-[15px] font-medium">{order.pcNumber}</p>
                   <Badge tone={order.status === "bloqueado" ? "danger" : order.status === "emitido" ? "ok" : "neutral"}>{ORDER_STATUS_LABEL[order.status]}</Badge>
                 </div>
-                <p className="text-[13px] text-[var(--muted)]">{publicLabel(order.supplier, "Fornecedor")}</p>
-                {order.totalCents > 0 ? <p className="mt-1 text-[13px] tabular-nums">{formatBRL(order.totalCents)}</p> : null}
+                <p className="wrap-any text-[14px] text-[var(--muted)]">{publicLabel(order.supplier, "Fornecedor")}</p>
+                {order.totalCents > 0 ? <p className="mt-1 text-[14px] tabular-nums">{formatBRL(order.totalCents)}</p> : null}
               </button>
             ))}
           </div>
@@ -609,8 +746,8 @@ function AlltrackView({ state, query }: { state: PanelState; query: string }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold tracking-tight">Alltrack</h2>
-          <p className="mt-0.5 text-sm text-[var(--muted)]">{filtered.length} itens nesta visão.</p>
+          <h2 className="text-xl font-semibold tracking-tight">Alltrack</h2>
+          <p className="mt-0.5 text-[15px] text-[var(--muted)]">{filtered.length} itens nesta visão.</p>
         </div>
         <Segmented
           value={view}
@@ -628,9 +765,9 @@ function AlltrackView({ state, query }: { state: PanelState; query: string }) {
       {filtered.length === 0 ? (
         <Empty title="Nenhum item do Alltrack" detail="Os itens sincronizados aparecem nesta tabela." />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
-          <table className="hidden w-full table-fixed text-left text-[13px] md:table">
-            <thead className="bg-[var(--surface-2)] text-[11px] uppercase tracking-wide text-[var(--muted)]">
+        <div className="cmd-card overflow-hidden">
+          <table className="hidden w-full text-left text-[14px] md:table">
+            <thead className="bg-[var(--surface-2)] text-[13px] uppercase tracking-wide text-[var(--muted)]">
               <tr>
                 {["Código", "Descrição", "Empresa", "Fornecedor", "Status"].map((column) => (
                   <th key={column} className="px-3 py-2 font-medium">
@@ -642,10 +779,10 @@ function AlltrackView({ state, query }: { state: PanelState; query: string }) {
             <tbody>
               {items.map((item) => (
                 <tr key={item.id} className="border-t border-[var(--border)]">
-                  <td className="truncate px-3 py-2 font-medium">{item.code}</td>
-                  <td className="truncate px-3 py-2">{item.description}</td>
-                  <td className="truncate px-3 py-2">{item.company}</td>
-                  <td className="truncate px-3 py-2">{publicLabel(item.supplier, "Sem fornecedor")}</td>
+                  <td className="wrap-any px-3 py-2 font-medium">{cleanCode(item.code)}</td>
+                  <td className="wrap-any px-3 py-2">{cleanAlltrackText(item.description)}</td>
+                  <td className="px-3 py-2">{item.company}</td>
+                  <td className="wrap-any px-3 py-2">{publicLabel(item.supplier, "Sem fornecedor")}</td>
                   <td className="px-3 py-2">
                     <Badge tone={alltrackNeedsAction(item) || !displayText(item.supplier) ? "warn" : "neutral"}>{displayText(item.status) ?? "Sem status"}</Badge>
                   </td>
@@ -656,9 +793,9 @@ function AlltrackView({ state, query }: { state: PanelState; query: string }) {
           <div className="space-y-2 p-2 md:hidden">
             {items.map((item) => (
               <article key={item.id} className="rounded-md border border-[var(--border)] p-3">
-                <p className="text-sm font-medium">{item.description}</p>
-                <p className="text-[13px] text-[var(--muted)]">
-                  {item.code} · {publicLabel(item.supplier, "Sem fornecedor")}
+                <p className="wrap-any text-[15px] font-medium">{cleanAlltrackText(item.description)}</p>
+                <p className="text-[14px] text-[var(--muted)]">
+                  {cleanCode(item.code)} · {publicLabel(item.supplier, "Sem fornecedor")}
                 </p>
               </article>
             ))}
@@ -690,17 +827,17 @@ function HistoryView({ state, query }: { state: PanelState; query: string }) {
   return (
     <div className="space-y-4">
       <div>
-        <h2 className="text-lg font-semibold tracking-tight">Histórico</h2>
-        <p className="mt-0.5 text-sm text-[var(--muted)]">Quem decidiu e quando.</p>
+        <h2 className="text-xl font-semibold tracking-tight">Resolvidos</h2>
+        <p className="mt-0.5 text-[15px] text-[var(--muted)]">Quem decidiu e quando.</p>
       </div>
-      <ol className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
+      <ol className="cmd-card overflow-hidden">
         {events.map((event) => (
           <li key={event.id} className="border-t border-[var(--border)] px-3 py-2.5 first:border-t-0">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="text-[13px] font-medium">{cleanHistoryDetail(event.detail)}</p>
-              <p className="text-[12px] text-[var(--faint)]">{relativeAndAbsolute(event.createdAt)}</p>
+              <p className="wrap-any text-[14px] font-medium">{cleanHistoryDetail(event.detail)}</p>
+              <p className="text-[13px] text-[var(--faint)]">{relativeAndAbsolute(event.createdAt)}</p>
             </div>
-            <p className="text-[12px] text-[var(--muted)]">{event.actorName}</p>
+            <p className="text-[13px] text-[var(--muted)]">{event.actorName}</p>
           </li>
         ))}
       </ol>

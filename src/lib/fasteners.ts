@@ -3,6 +3,7 @@ import type { Quote } from "./types";
 const FASTENER_SUPPLIERS = ["pafer", "giropar", "fusopar"];
 
 export function isFastenerQuote(quote: Quote): boolean {
+  if (quote.isFastener) return true;
   const supplier = quote.supplier.toLowerCase();
   if (FASTENER_SUPPLIERS.some((name) => supplier.includes(name))) return true;
   const text = `${quote.itemSummary} ${quote.items.map((item) => item.description).join(" ")}`.toLowerCase();

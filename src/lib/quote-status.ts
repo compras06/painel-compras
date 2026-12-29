@@ -1,4 +1,4 @@
-import { fastenerValidity } from "./fasteners";
+import { quoteExpired } from "./quotes-view";
 import type { HistoryEvent, PanelState, Quote } from "./types";
 
 export type QuoteWorkStatus = "aguardando" | "recebido" | "pronto" | "vencido" | "resolvido" | "desconsiderado" | "pedido";
@@ -46,7 +46,7 @@ export function quoteWorkStatus(state: PanelState, quote: Quote, now = Date.now(
   }
   const order = state.orders.find((item) => item.quoteId === quote.id && item.status === "emitido");
   if (order) return { status: "pedido", label: `Pedido emitido · OC ${order.pcNumber}`, ocNumber: order.pcNumber };
-  if (fastenerValidity(quote, now) === "vencida") return { status: "vencido", label: "Vencido" };
+  if (quoteExpired(quote, new Date(now))) return { status: "vencido", label: "Vencido" };
   if (quote.readyForPc) return { status: "pronto", label: "Pronto" };
   if (quote.stage === "orcado_aguardando_pc" || quote.stage === "aguardando_cadastro" || quote.totalCents > 0) {
     return {

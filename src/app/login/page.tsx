@@ -89,7 +89,7 @@ export default function LoginPage() {
           value={email}
           disabled={locked || busy}
           onChange={(event) => setEmail(event.target.value)}
-          className="mt-1 h-9 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 text-sm"
+          className="mt-1 min-h-10 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 text-[15px]"
           autoComplete="username"
         />
         <label className="mt-3 block text-[12px] text-[var(--muted)]" htmlFor="password">
@@ -101,18 +101,18 @@ export default function LoginPage() {
           value={password}
           disabled={locked || busy}
           onChange={(event) => setPassword(event.target.value)}
-          className="mt-1 h-9 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 text-sm"
+          className="mt-1 min-h-10 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 text-[15px]"
           autoComplete="current-password"
         />
         {error && !locked ? <p className="mt-3 text-sm text-[var(--rose)]">{error}</p> : null}
-        <button type="submit" disabled={locked || busy} className="mt-4 h-9 w-full rounded-md bg-[var(--accent)] text-sm font-medium text-white disabled:opacity-60">
+        <button type="submit" disabled={locked || busy} className="mt-4 min-h-10 w-full rounded-md bg-[var(--accent)] text-[15px] font-medium text-[#04130d] disabled:opacity-60">
           Entrar
         </button>
         <button
           type="button"
           disabled={locked || busy}
           onClick={() => void enterWithGrokBot()}
-          className="mt-2 h-9 w-full rounded-md border border-[var(--border)] text-sm disabled:opacity-60"
+          className="mt-2 min-h-10 w-full rounded-md border border-[var(--border)] text-[15px] disabled:opacity-60"
         >
           Entrar com conta Grok Bot
         </button>

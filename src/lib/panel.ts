@@ -50,12 +50,23 @@ async function ensureTitleColumns(): Promise<void> {
   await sql("alter table doubts add column if not exists title text");
 }
 
+async function ensureQuoteColumns(): Promise<void> {
+  await sql("alter table quotes add column if not exists valid_until text");
+  await sql("alter table quotes add column if not exists valid_until_estimated boolean not null default false");
+  await sql("alter table quotes add column if not exists status text");
+  await sql("alter table quotes add column if not exists compare_group jsonb");
+  await sql("alter table quotes add column if not exists proposal_date text");
+  await sql("alter table quotes add column if not exists expired boolean not null default false");
+  await sql("alter table quotes add column if not exists is_fastener boolean not null default false");
+}
+
 export async function loadState(
   scope: Scope,
   viewer: { name: string; email?: string; role?: "admin" | "viewer"; simulated: boolean; canWrite?: boolean },
 ): Promise<PanelState> {
   await ensureSeed(scope);
   await ensureTitleColumns();
+  await ensureQuoteColumns();
   const [
     companies,
     quotes,
@@ -469,6 +480,7 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
 
   await ensureSeed(scope);
   await ensureTitleColumns();
+  await ensureQuoteColumns();
   const now = new Date().toISOString();
 
   await withTransaction(async (query) => {
@@ -515,8 +527,9 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
         `insert into quotes (
           id, scope, company_id, stage, supplier, project, cost_center, item_summary, total_cents,
           next_action, ready_for_pc, doubt_open, doubt_since, doubt_text, budget_summary, target_cents, released_at,
-          supplier_code, store, payment_terms, nature, updated_at
-        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+          supplier_code, store, payment_terms, nature, updated_at,
+          valid_until, valid_until_estimated, status, compare_group, proposal_date, expired, is_fastener
+        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26::jsonb,$27,$28,$29)`,
         [
           internalId(scope, quoteId),
           scope,
@@ -540,6 +553,13 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
           text(row.paymentTerms, 40) ?? text(row.payment_terms, 40) ?? text(row.condicaoPagamento, 40),
           text(row.nature, 40) ?? text(row.natureza, 40),
           text(row.updatedAt, 40) ?? text(row.updated_at, 40) ?? now,
+          isoDate(row.validUntil ?? row.valid_until),
+          Boolean(row.validUntilEstimated ?? row.valid_until_estimated),
+          text(row.status, 40),
+          compareGroupJson(row.compareGroup ?? row.compare_group),
+          isoDate(row.proposalDate ?? row.proposal_date),
+          Boolean(row.expired),
+          Boolean(row.isFastener ?? row.is_fastener),
         ],
       );
       const items = asArray(row.items, 80) ?? [];
@@ -850,6 +870,13 @@ function mapQuotes(
       paymentTerms: row.payment_terms ? String(row.payment_terms) : null,
       nature: row.nature ? String(row.nature) : null,
       updatedAt: iso(row.updated_at) ?? "",
+      validUntil: row.valid_until ? String(row.valid_until).slice(0, 10) : null,
+      validUntilEstimated: bool(row.valid_until_estimated),
+      status: row.status ? String(row.status) : null,
+      compareGroup: parseCompareGroup(row.compare_group),
+      proposalDate: row.proposal_date ? String(row.proposal_date).slice(0, 10) : null,
+      expired: bool(row.expired),
+      isFastener: bool(row.is_fastener),
       items: items.filter((item) => String(item.quote_id) === id).map((item) => mapItem(scope, item)),
       comparisons: comparisons.filter((item) => String(item.quote_id) === id).map((item) => mapComparison(scope, item)),
     };
@@ -1138,4 +1165,52 @@ function text(value: unknown, max: number): string | null {
 
 function parseKind(value: unknown): ApprovalKind | null {
   return value === "aprovacao" || value === "decisao" || value === "acompanhamento" || value === "duvida" ? value : null;
+}
+
+function isoDate(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const match = value.trim().match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : null;
+}
+
+function compareGroupJson(value: unknown): string | null {
+  const group = parseCompareGroup(value);
+  return group ? JSON.stringify(group) : null;
+}
+
+function parseCompareGroup(value: unknown): Quote["compareGroup"] {
+  let raw = value;
+  if (typeof raw === "string") {
+    try {
+      raw = JSON.parse(raw) as unknown;
+    } catch {
+      return null;
+    }
+  }
+  const group = asObj(raw);
+  if (!group) return null;
+  const proposalsRaw = asArray(group.proposals, 20) ?? [];
+  const proposals = proposalsRaw
+    .map((item) => {
+      const row = asObj(item);
+      if (!row) return null;
+      const supplier = text(row.supplier, 160);
+      if (!supplier) return null;
+      const total = row.totalCents ?? row.total_cents;
+      return {
+        supplier,
+        quoteNumber: text(row.quoteNumber ?? row.quote_number, 40),
+        totalCents: total == null || total === "" ? null : Math.round(Number(total)),
+        proposalDate: isoDate(row.proposalDate ?? row.proposal_date),
+        validUntil: isoDate(row.validUntil ?? row.valid_until),
+        validUntilEstimated: Boolean(row.validUntilEstimated ?? row.valid_until_estimated),
+        status: text(row.status, 40),
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item != null);
+  if (proposals.length === 0) return null;
+  return {
+    id: text(group.id, 80) ?? "cmp",
+    proposals,
+  };
 }

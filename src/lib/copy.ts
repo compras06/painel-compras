@@ -58,9 +58,33 @@ export function cleanHistoryDetail(text: string): string {
     .replace(/\s{2,}/g, " ")
     .replace(/\s+([,.;:])/g, "$1")
     .trim();
-  if (/^\+?\s*comprador/i.test(value) || /grok ia/i.test(value)) {
-    const item = value.match(/\)\s*·\s*\d+\s+(.+?)\s+Origem:/i)?.[1] ?? value.match(/·\s*\d+\s+([A-ZÁÉÍÓÚ0-9][^·]{8,80})/)?.[1];
-    return item ? `Alltrack atualizado · ${item.trim()}` : "Atualização automática do Alltrack";
+  if (/^\+?\s*comprador/i.test(value) || /^\*?\s*comprador/i.test(value) || /^\*?\s*fornecedor/i.test(value) || /grok ia/i.test(value) || /origem:\s*(rodada|varredura)/i.test(value)) {
+    const item = value
+      .replace(/\s*Origem:[\s\S]*$/i, "")
+      .split("·")
+      .map((part) => part.replace(/^\*?(Comprador|Fornecedor|Comentários):.*$/i, "").trim())
+      .filter((part) => part && !/^\d{3,5}(~\d{3,5})?$/.test(part) && !/^[∅Ø]$/.test(part))
+      .at(-1);
+    const clean = item?.replace(/["“”]/g, "").replace(/\*+/g, " ").replace(/\s{2,}/g, " ").trim();
+    return clean && clean.length >= 4 ? `Alltrack atualizado · ${clean}` : "Atualização automática do Alltrack";
+  }
+  if (/intercompany substituiu|varredura em aberto/i.test(value)) return "Rotina interna de pedidos";
+  value = value
+    .replace(/PDF\s+\S+/gi, "")
+    .replace(/\s*Origem:[\s\S]*$/i, "")
+    .replace(/messageid\s*[:=]?\s*\S+/gi, "")
+    .replace(/isDraft\.?/gi, "")
+    .replace(/\b\d{6}\/\d{2}\b/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  if (/^registrado\s*·?\s*Protheus/i.test(value)) {
+    const human = value.replace(/^registrado\s*·?\s*Protheus\s*·?\s*/i, "").replace(/,\s*$/, "").trim();
+    return human || "Pedido registrado no Protheus";
+  }
+  if (/^sem envio\s*·?\s*Protheus/i.test(value)) return "Pedido sem envio ao fornecedor";
+  if (/^ENVIADO com/i.test(value)) {
+    const who = value.match(/·\s*([^·]+)$/)?.[1]?.trim();
+    return who ? `Enviado · ${who}` : "Mensagem enviada";
   }
   return value || "Registro interno";
 }
@@ -86,14 +110,14 @@ export function relativeAndAbsolute(iso: string | null | undefined, now = Date.n
     const br = iso.trim();
     return br || null;
   }
-  const absolute = date.toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" });
+  const absolute = date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
   const diff = now - date.getTime();
   const days = Math.round(diff / 86_400_000);
   if (Math.abs(days) === 0) return `hoje · ${absolute}`;
   if (days === 1) return `ontem · ${absolute}`;
   if (days === -1) return `amanhã · ${absolute}`;
-  if (days > 1 && days < 14) return `há ${days} dias · ${absolute}`;
-  if (days < -1 && days > -14) return `em ${Math.abs(days)} dias · ${absolute}`;
+  if (days > 1) return `há ${days} dias · ${absolute}`;
+  if (days < -1) return `em ${Math.abs(days)} dias · ${absolute}`;
   return absolute;
 }
 
@@ -103,7 +127,7 @@ export function formatDay(value: string | null | undefined): string | null {
   const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (iso) {
     const date = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
-    return date.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
+    return date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
   }
   return text;
 }
