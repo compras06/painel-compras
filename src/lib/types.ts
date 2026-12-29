@@ -209,6 +209,7 @@ export type PendingAction = {
   payload: unknown;
   status: string;
   createdAt: string;
+  legacy?: unknown;
 };
 
 export type SyncMeta = {

@@ -14,7 +14,7 @@ export function proxy(request: Request) {
 
   if (path.startsWith("/api/")) {
     if (PUBLIC_API.has(path)) return NextResponse.next();
-    if (path === "/api/sync" && request.method === "POST" && syncTokenMatches(request)) {
+    if ((path === "/api/sync" || path === "/api/sync-legacy") && request.method === "POST" && syncTokenMatches(request)) {
       return NextResponse.next();
     }
     if (path === "/api/actions/pending" && request.method === "GET" && syncTokenMatches(request)) {
