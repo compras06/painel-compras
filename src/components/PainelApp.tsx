@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BudgetImpactCard } from "@/components/BudgetImpact";
+import { ExpandText } from "@/components/ExpandText";
 import { HomeView, type DrawerTarget, type HomeTarget } from "@/components/HomeView";
 import { QuotesBoard } from "@/components/QuotesBoard";
 import { IndicadoresView } from "@/components/IndicadoresView";
 import { UsersPanel } from "@/components/UsersPanel";
-import { channelLabel, formatBRL, formatDateTime, formatPanelDate, hoursOpen, isOlderThan48h } from "@/lib/format";
+import { channelLabel, formatBRL, formatDateTime, formatPanelDate, isOlderThan48h } from "@/lib/format";
 import { fastenerValidity } from "@/lib/fasteners";
 import { alltrackNeedsAction, datesInText, isWithinDays, parseBrDate } from "@/lib/home";
 import { matchesQuery, searchPanel, type SearchHit } from "@/lib/search";
@@ -15,8 +16,12 @@ import {
   STATUS_LABEL,
   approvalCardBody,
   approvalCardTitle,
+  approvalPrimaryAction,
+  ageLabel,
+  displayText,
   formatBlockReason,
   isBlankField,
+  KIND_LABEL,
   missingField,
   type Approval,
   type PanelState,
@@ -769,9 +774,9 @@ function DecideView({
         {doubts.map((doubt) => (
           <article key={doubt.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm font-medium">{doubt.supplier}</p>
-              <span className="rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] text-[var(--rose)]">
-                {Math.floor(hoursOpen(doubt.openedAt))} h
+              <p className="text-sm font-medium">{displayText(doubt.supplier) ?? displayText(doubt.question) ?? doubt.id}</p>
+              <span className={`rounded-full border px-2 py-0.5 text-[11px] ${isOlderThan48h(doubt.openedAt) ? "border-rose-500/30 bg-rose-500/10 text-[var(--rose)]" : "border-[var(--border)] text-[var(--muted)]"}`}>
+                {ageLabel(doubt.openedAt)}
               </span>
             </div>
             <p className="mt-1 text-xs text-[var(--muted)]">
@@ -894,16 +899,24 @@ function ApprovalCard({
   onOpenQuote?: () => void;
 }) {
   const pending = approval.status === "pendente";
+  const title = approvalCardTitle(approval);
+  const body = approvalCardBody(approval, title);
+  const action = approvalPrimaryAction(approval);
+  const recipient = displayText(approval.recipient);
+  const deadline = displayText(approval.deadline);
+  const showDraft = Boolean(displayText(draft) || action.type === "approve");
   return (
     <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <button type="button" className="text-left" onClick={onOpen}>
+        <button type="button" className="min-w-0 flex-1 text-left" onClick={onOpen}>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] text-[var(--muted)]">{channelLabel(approval.channel)}</span>
+            {approval.kind ? (
+              <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] text-[var(--muted)]">{KIND_LABEL[approval.kind]}</span>
+            ) : null}
             <span className="text-xs text-[var(--faint)]">{approval.id}</span>
-            <span className="text-sm font-medium">{approvalCardTitle(approval)}</span>
+            <span className="text-sm font-medium">{title}</span>
           </div>
-          <p className="mt-1 text-xs text-[var(--muted)]">Para {approval.recipient}</p>
+          {recipient ? <p className="mt-1 text-xs text-[var(--muted)]">Para {recipient}</p> : null}
         </button>
         {onOpenQuote ? (
           <button type="button" className="btn-secondary text-sm" onClick={onOpenQuote}>
@@ -912,23 +925,26 @@ function ApprovalCard({
         ) : null}
         <StatusBadge status={approval.status} />
       </div>
-      <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-        {approval.amountCents ? (
-          <p>
-            <span className="text-[var(--muted)]">Valor </span>
-            {formatBRL(approval.amountCents)}
-          </p>
-        ) : null}
-        <p>
-          <span className="text-[var(--muted)]">Prazo </span>
-          {formatPanelDate(approval.deadline)}
-        </p>
-      </div>
-      {approvalCardBody(approval, approvalCardTitle(approval)) ? (
-        <p className="mt-3 text-sm leading-6">
-          <span className="text-[var(--muted)]">Motivo. </span>
-          {approvalCardBody(approval, approvalCardTitle(approval))}
-        </p>
+      {approval.amountCents > 0 || deadline ? (
+        <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+          {approval.amountCents > 0 ? (
+            <p>
+              <span className="text-[var(--muted)]">Valor </span>
+              {formatBRL(approval.amountCents)}
+            </p>
+          ) : null}
+          {deadline ? (
+            <p>
+              <span className="text-[var(--muted)]">Prazo </span>
+              {formatPanelDate(deadline)}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {body ? (
+        <div className="mt-3">
+          <ExpandText text={body} />
+        </div>
       ) : null}
       {isBlankField(approval.refuseConsequence) ? null : (
         <p className="mt-1 text-sm leading-6">
@@ -936,43 +952,61 @@ function ApprovalCard({
           {approval.refuseConsequence}
         </p>
       )}
-      <label className="mt-3 block text-xs text-[var(--muted)]" htmlFor={`draft-${approval.id}`}>
-        Rascunho
-      </label>
-      <textarea
-        id={`draft-${approval.id}`}
-        value={draft}
-        disabled={!pending || busy || !canWrite}
-        onChange={(event) => onDraft(approval.id, event.target.value)}
-        rows={4}
-        className="mt-1 w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm leading-6 text-[var(--text)] disabled:opacity-70"
-      />
+      {showDraft ? (
+        <>
+          <label className="mt-3 block text-xs text-[var(--muted)]" htmlFor={`draft-${approval.id}`}>
+            Rascunho
+          </label>
+          <textarea
+            id={`draft-${approval.id}`}
+            value={draft}
+            disabled={!pending || busy || !canWrite}
+            onChange={(event) => onDraft(approval.id, event.target.value)}
+            rows={4}
+            className="mt-1 w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm leading-6 text-[var(--text)] disabled:opacity-70"
+          />
+        </>
+      ) : null}
       {pending && canWrite ? (
         <div className="mt-3 flex flex-wrap gap-2">
           <button
             type="button"
             disabled={busy}
             className="rounded-lg bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
-            onClick={() => onAction({ type: "approve", entityType: "approval", entityId: approval.id, draftText: draft }, approval.id)}
+            onClick={() => onAction({ type: action.type, entityType: "approval", entityId: approval.id, draftText: draft }, approval.id)}
           >
-            Aprovar
+            {action.label}
           </button>
-          <button
-            type="button"
-            disabled={busy}
-            className="rounded-lg border border-rose-500/40 px-3 py-2 text-sm text-[var(--rose)] disabled:opacity-60"
-            onClick={() => onAction({ type: "refuse", entityType: "approval", entityId: approval.id, draftText: draft }, approval.id)}
-          >
-            Recusar
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm disabled:opacity-60"
-            onClick={() => onAction({ type: "save_edit", entityType: "approval", entityId: approval.id, draftText: draft }, approval.id)}
-          >
-            Salvar edição
-          </button>
+          {action.allowRefuse ? (
+            <button
+              type="button"
+              disabled={busy}
+              className="rounded-lg border border-rose-500/40 px-3 py-2 text-sm text-[var(--rose)] disabled:opacity-60"
+              onClick={() => onAction({ type: "refuse", entityType: "approval", entityId: approval.id, draftText: draft }, approval.id)}
+            >
+              Recusar
+            </button>
+          ) : null}
+          {action.allowDismiss ? (
+            <button
+              type="button"
+              disabled={busy}
+              className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm disabled:opacity-60"
+              onClick={() => onAction({ type: "approval_dismissed", entityType: "approval", entityId: approval.id, draftText: draft }, approval.id)}
+            >
+              Desconsiderar
+            </button>
+          ) : null}
+          {showDraft ? (
+            <button
+              type="button"
+              disabled={busy}
+              className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm disabled:opacity-60"
+              onClick={() => onAction({ type: "save_edit", entityType: "approval", entityId: approval.id, draftText: draft }, approval.id)}
+            >
+              Salvar edição
+            </button>
+          ) : null}
         </div>
       ) : (
         <p className="mt-3 text-xs text-[var(--muted)]">
@@ -1016,7 +1050,7 @@ function QuoteCard({
               {quote.id} · {quote.costCenter} · {quote.project}
             </p>
           </div>
-          <p className="text-sm font-semibold">{quote.totalCents ? formatBRL(quote.totalCents) : "não informado"}</p>
+          {quote.totalCents > 0 ? <p className="text-sm font-semibold">{formatBRL(quote.totalCents)}</p> : null}
         </div>
         <p className="mt-3 text-sm leading-6 text-[var(--text)]">{quote.itemSummary}</p>
         <p className="mt-2 text-xs text-[var(--muted)]">{company}</p>
@@ -1094,7 +1128,7 @@ function OrderCard({ order, company, onOpen }: { order: PurchaseOrder; company: 
       <p className="mt-1 text-xs text-[var(--muted)]">
         {company} · {order.costCenter} · {order.project}
       </p>
-      <p className="mt-2 text-sm font-medium">{formatBRL(order.totalCents)}</p>
+      {order.totalCents > 0 ? <p className="mt-2 text-sm font-medium">{formatBRL(order.totalCents)}</p> : null}
       {formatBlockReason(order.blockReason, order.updatedAt) ? (
         <p className="mt-2 text-sm text-[var(--rose)]">{formatBlockReason(order.blockReason, order.updatedAt)}</p>
       ) : null}
@@ -1180,7 +1214,7 @@ function AlltrackView({
           <article key={item.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
             <p className="text-sm font-medium">{item.description}</p>
             <p className="mt-1 text-sm text-[var(--muted)]">{item.code} · {item.company}</p>
-            <p className="mt-1 text-sm">{item.supplier || "Fornecedor não informado"} · {item.status}</p>
+            <p className="mt-1 text-sm">{[displayText(item.supplier), displayText(item.status)].filter(Boolean).join(" · ")}</p>
             {item.note ? <p className="mt-1 text-sm text-[var(--muted)]">{item.note}</p> : null}
           </article>
         ))}
@@ -1325,7 +1359,7 @@ function DetailDrawer({
               {approval ? (
                 <div className="space-y-2 text-sm leading-6">
                   {approvalCardBody(approval, approvalCardTitle(approval)) ? (
-                    <p>{approvalCardBody(approval, approvalCardTitle(approval))}</p>
+                    <ExpandText text={approvalCardBody(approval, approvalCardTitle(approval)) ?? ""} />
                   ) : null}
                   {isBlankField(approval.refuseConsequence) ? null : (
                     <p className="text-[var(--muted)]">Se recusar: {approval.refuseConsequence}</p>
@@ -1336,7 +1370,7 @@ function DetailDrawer({
               {order ? (
                 <div className="space-y-2 text-sm">
                   <p>{order.itemSummary}</p>
-                  <p>{formatBRL(order.totalCents)}</p>
+                  {order.totalCents > 0 ? <p>{formatBRL(order.totalCents)}</p> : null}
                   {formatBlockReason(order.blockReason, order.updatedAt) ? (
                     <p className="text-[var(--rose)]">{formatBlockReason(order.blockReason, order.updatedAt)}</p>
                   ) : null}
@@ -1365,7 +1399,7 @@ function DetailDrawer({
                             </td>
                             <td className="px-2 py-2">{item.protheusCode ?? <Gap />}</td>
                             <td className="px-2 py-2">{item.sb1Code ?? <Gap />}</td>
-                            <td className="px-2 py-2">{item.totalCents == null ? <Gap /> : formatBRL(item.totalCents)}</td>
+                            <td className="px-2 py-2">{item.totalCents ? formatBRL(item.totalCents) : null}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1375,9 +1409,7 @@ function DetailDrawer({
                     CC {quote.costCenter} · {quote.project}
                   </p>
                 </>
-              ) : (
-                <p className="text-sm text-[var(--muted)]">Sem cotação vinculada.</p>
-              )}
+              ) : null}
             </div>
           ) : null}
 
@@ -1491,12 +1523,14 @@ function StatusBadge({ status }: { status: Approval["status"] }) {
       ? "border-emerald-500/30 bg-emerald-500/10 text-[var(--ok)]"
       : status === "recusado"
         ? "border-rose-500/30 bg-rose-500/10 text-[var(--rose)]"
-        : "border-amber-500/30 bg-amber-500/10 text-[var(--amber)]";
+        : status === "resolvido"
+          ? "border-emerald-500/30 bg-emerald-500/10 text-[var(--ok)]"
+          : "border-amber-500/30 bg-amber-500/10 text-[var(--amber)]";
   return <span className={`rounded-full border px-2 py-0.5 text-[11px] ${tone}`}>{STATUS_LABEL[status]}</span>;
 }
 
 function Gap() {
-  return <span className="inline-flex whitespace-nowrap rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] text-[var(--amber)]">não informado</span>;
+  return null;
 }
 
 function SectionTitle({ title, detail }: { title: string; detail: string }) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { channelLabel, formatBRL, formatDateTime, formatPanelDate, hoursOpen } from "@/lib/format";
+import { formatBRL, formatDateTime, formatPanelDate } from "@/lib/format";
 import {
   alltrackActionItems,
   blockedOrders,
@@ -17,7 +17,7 @@ import {
   type ActionTone,
   type UrgentItem,
 } from "@/lib/home";
-import { approvalCardBody, approvalCardTitle, type PanelState } from "@/lib/types";
+import { ageLabel, approvalCardBody, approvalCardTitle, approvalPrimaryAction, displayText, KIND_LABEL, type PanelState } from "@/lib/types";
 
 export type HomeTarget =
   | { kind: "precisa" }
@@ -343,16 +343,20 @@ function UrgentCard({
     const approval = item.approval;
     const title = approvalCardTitle(approval);
     const body = approvalCardBody(approval, title);
+    const action = approvalPrimaryAction(approval);
+    const deadline = displayText(approval.deadline);
     return (
       <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <p className="text-sm font-medium">{title}</p>
             <p className="mt-1 text-xs text-[var(--muted)]">
-              {channelLabel(approval.channel)} · {approval.id} · prazo {formatPanelDate(approval.deadline)}
+              {approval.kind ? `${KIND_LABEL[approval.kind]} · ` : ""}
+              {approval.id}
+              {deadline ? ` · prazo ${formatPanelDate(deadline)}` : ""}
             </p>
           </div>
-          {approval.amountCents ? <span className="text-sm">{formatBRL(approval.amountCents)}</span> : null}
+          {approval.amountCents > 0 ? <span className="text-sm">{formatBRL(approval.amountCents)}</span> : null}
         </div>
         {body ? <p className="mt-2 text-sm leading-6 text-[var(--text)]">{body}</p> : null}
         <div className="mt-3 flex flex-wrap gap-2">
@@ -362,10 +366,10 @@ function UrgentCard({
               disabled={busy}
               className="rounded-lg bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-white disabled:opacity-60"
               onClick={() =>
-                onAction({ type: "approve", entityType: "approval", entityId: approval.id, draftText: draft }, approval.id)
+                onAction({ type: action.type, entityType: "approval", entityId: approval.id, draftText: draft }, approval.id)
               }
             >
-              Aprovar
+              {action.label}
             </button>
           ) : null}
           <button
@@ -404,10 +408,10 @@ function UrgentCard({
   return (
     <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
       <div className="flex items-start justify-between gap-2">
-        <p className="text-sm font-medium">{item.doubt.supplier}</p>
-        <span className="flex items-center gap-1.5 text-[11px] text-[var(--muted)]">
+        <p className="text-sm font-medium">{displayText(item.doubt.supplier) ?? displayText(item.doubt.question) ?? item.doubt.id}</p>
+        <span className="flex items-center gap-1.5 text-[11px] text-[var(--rose)]">
           <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-[var(--rose)]" />
-          {Math.floor(hoursOpen(item.doubt.openedAt))} h
+          {ageLabel(item.doubt.openedAt)}
         </span>
       </div>
       <p className="mt-2 text-sm leading-6">{item.doubt.question}</p>

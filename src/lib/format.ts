@@ -1,5 +1,5 @@
 export function formatBRL(cents: number | null | undefined): string {
-  if (cents == null) return "não informado";
+  if (cents == null || cents === 0) return "";
   return (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 

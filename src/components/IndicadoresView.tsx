@@ -97,7 +97,7 @@ export function IndicadoresView({
                   </span>
                 </span>
                 <span className="mt-2 block text-xs text-[var(--muted)]">
-                  Target {formatBRL(row.targetCents)} · já gasto {formatBRL(row.spentCents)} · em cotação/aprovação {formatBRL(row.pipelineCents)}
+                  {[row.targetCents ? `Target ${formatBRL(row.targetCents)}` : null, row.spentCents ? `já gasto ${formatBRL(row.spentCents)}` : null, row.pipelineCents ? `em cotação/aprovação ${formatBRL(row.pipelineCents)}` : null].filter(Boolean).join(" · ")}
                 </span>
               </button>
             );
