@@ -21,7 +21,7 @@ export function searchPanel(state: PanelState, raw: string): SearchHit[] {
       hits.push({
         kind: "cotacao",
         id: quote.id,
-        title: `${quote.id} · ${quote.supplier}`,
+        title: quote.supplier,
         subtitle: `${quote.costCenter} · ${quote.project}`,
         quoteId: quote.id,
       });
@@ -34,7 +34,7 @@ export function searchPanel(state: PanelState, raw: string): SearchHit[] {
       hits.push({
         kind: "aprovacao",
         id: approval.id,
-        title: `${approval.id} · ${approval.supplier}`,
+        title: approval.title || (approval.supplier && approval.supplier !== "não informado" ? approval.supplier : approval.reason),
         subtitle: approval.reason,
         approvalId: approval.id,
         quoteId: approval.quoteId ?? undefined,
@@ -74,7 +74,7 @@ export function searchPanel(state: PanelState, raw: string): SearchHit[] {
       hits.push({
         kind: "duvida",
         id: doubt.id,
-        title: `${doubt.id} · ${doubt.supplier}`,
+        title: doubt.title || (doubt.supplier && doubt.supplier !== "não informado" ? doubt.supplier : doubt.question),
         subtitle: doubt.question,
         quoteId: doubt.quoteId ?? undefined,
         orderId: doubt.orderId ?? undefined,

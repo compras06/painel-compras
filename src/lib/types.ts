@@ -92,6 +92,7 @@ export type Approval = {
   costCenter: string | null;
   kind: ApprovalKind | null;
   actionLabel: string | null;
+  title: string | null;
   updatedAt: string;
 };
 
@@ -153,6 +154,7 @@ export type Doubt = {
   openedAt: string;
   status: string;
   answer: string | null;
+  title: string | null;
 };
 
 export type KpiSnapshot = {
@@ -331,8 +333,9 @@ export function missingField(value: string | null | undefined): boolean {
   return isBlankField(value);
 }
 
-export function approvalCardTitle(approval: { id: string; supplier: string; reason: string; project?: string | null; costCenter?: string | null }): string {
-  if (!isBlankField(approval.supplier)) return approval.supplier.trim();
+export function approvalCardTitle(approval: { id: string; supplier: string; reason: string; title?: string | null; project?: string | null; costCenter?: string | null }): string {
+  if (!isBlankField(approval.title)) return approval.title!.trim();
+  if (!isBlankField(approval.supplier) && !/^rascunho no outlook:/i.test(approval.supplier)) return approval.supplier.trim();
   const summary = approval.reason?.trim() ?? "";
   if (!isBlankField(summary)) {
     return summary.split(/(?<=[.!?])\s+/)[0]?.trim() || summary;

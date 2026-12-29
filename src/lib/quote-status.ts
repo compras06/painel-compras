@@ -6,7 +6,7 @@ export type QuoteWorkStatus = "aguardando" | "recebido" | "pronto" | "vencido" |
 export const QUOTE_STATUS_LABEL: Record<QuoteWorkStatus, string> = {
   aguardando: "Aguardando resposta",
   recebido: "Orçamento recebido",
-  pronto: "Pronto para pedido",
+  pronto: "Pronto",
   vencido: "Vencido",
   resolvido: "Resolvido",
   desconsiderado: "Desconsiderado",
@@ -46,12 +46,12 @@ export function quoteWorkStatus(state: PanelState, quote: Quote, now = Date.now(
   }
   const order = state.orders.find((item) => item.quoteId === quote.id && item.status === "emitido");
   if (order) return { status: "pedido", label: `Pedido emitido · OC ${order.pcNumber}`, ocNumber: order.pcNumber };
-  if (fastenerValidity(quote, now) === "vencida") return { status: "vencido", label: "Vencido · fixador passou de 7 dias" };
-  if (quote.readyForPc) return { status: "pronto", label: "Pronto para pedido" };
+  if (fastenerValidity(quote, now) === "vencida") return { status: "vencido", label: "Vencido" };
+  if (quote.readyForPc) return { status: "pronto", label: "Pronto" };
   if (quote.stage === "orcado_aguardando_pc" || quote.stage === "aguardando_cadastro" || quote.totalCents > 0) {
     return {
       status: "recebido",
-      label: quote.stage === "aguardando_cadastro" ? "Orçamento recebido · aguardando cadastro" : "Orçamento recebido",
+      label: quote.stage === "aguardando_cadastro" ? "Cadastro" : "Recebido",
     };
   }
   const days = daysSince(quote.doubtSince ?? quote.updatedAt, now);

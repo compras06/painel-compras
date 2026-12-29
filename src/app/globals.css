@@ -1,36 +1,34 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #f4f5f7;
-  --sidebar: #ffffff;
+  --bg: #f4f4f5;
+  --sidebar: #fafafa;
   --surface: #ffffff;
-  --surface-2: #eef0f3;
-  --border: #d5d8de;
-  --text: #1c2024;
-  --muted: #4b5563;
-  --faint: #4b5563;
-  --accent: #3f51b5;
-  --accent-hover: #35459c;
-  --amber: #8a4b08;
-  --amber-bg: #fff4e5;
-  --rose: #b42318;
-  --rose-bg: #fdecea;
-  --blue: #175cd3;
-  --blue-bg: #e8f1fc;
-  --ok: #067647;
-  --ok-bg: #e7f6ee;
-  --robotica: #b54708;
-  --allservice: #0e7490;
-  --text-title: 1.25rem;
-  --text-body: 1rem;
-  --text-meta: 0.8125rem;
-  --control: 44px;
+  --surface-2: #f4f4f5;
+  --border: #e4e4e7;
+  --text: #18181b;
+  --muted: #52525b;
+  --faint: #71717a;
+  --accent: #18181b;
+  --accent-hover: #27272a;
+  --amber: #92400e;
+  --amber-bg: #fef3c7;
+  --rose: #9f1239;
+  --rose-bg: #ffe4e6;
+  --rose-border: #fecdd3;
+  --blue: #1e3a8a;
+  --blue-bg: #dbeafe;
+  --ok: #166534;
+  --ok-bg: #dcfce7;
+  --robotica: #c2410c;
+  --allservice: #0f766e;
+  --shadow: 0 1px 2px rgb(24 24 27 / 0.06);
 }
 
 @theme inline {
   --color-background: var(--bg);
   --color-foreground: var(--text);
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-inter);
   --font-mono: var(--font-geist-mono);
 }
 
@@ -47,9 +45,9 @@ body {
 
 body {
   margin: 0;
-  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  font-size: var(--text-body);
-  line-height: 1.5;
+  font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
 }
 
 button,
@@ -60,71 +58,12 @@ select {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid #18181b;
   outline-offset: 2px;
 }
 
-h1,
-h2,
-h3,
-p,
-span,
-td,
-th,
-li,
-label,
-button,
-a {
-  overflow-wrap: anywhere;
-}
-
-button,
-input,
-select,
-textarea {
-  min-height: var(--control);
-}
-
-button {
-  padding-inline: 12px;
-}
-
-.btn-primary {
-  background: var(--accent);
-  color: #fff;
-  border: 1px solid var(--accent);
-  border-radius: 8px;
-  font-weight: 600;
-}
-
-.btn-primary:hover {
-  background: var(--accent-hover);
-}
-
-.btn-secondary {
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
-.btn-danger {
-  background: var(--surface);
-  color: var(--rose);
-  border: 1px solid #f0b4ae;
-  border-radius: 8px;
-}
-
-.company-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  border-radius: 999px;
-  background: var(--surface-2);
-  padding: 2px 8px;
-  font-size: var(--text-meta);
-  color: var(--text);
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 .panel-scroll::-webkit-scrollbar {
@@ -133,6 +72,15 @@ button {
 }
 
 .panel-scroll::-webkit-scrollbar-thumb {
-  background: #c5c9d1;
+  background: #d4d4d8;
   border-radius: 999px;
+}
+
+@media (max-width: 767px) {
+  button,
+  input,
+  select,
+  textarea {
+    min-height: 40px;
+  }
 }

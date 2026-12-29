@@ -7,55 +7,46 @@ import { HomeView, type DrawerTarget, type HomeTarget } from "@/components/HomeV
 import { QuotesBoard } from "@/components/QuotesBoard";
 import { IndicadoresView } from "@/components/IndicadoresView";
 import { UsersPanel } from "@/components/UsersPanel";
-import { channelLabel, formatBRL, formatDateTime, formatPanelDate, isOlderThan48h } from "@/lib/format";
-import { fastenerValidity } from "@/lib/fasteners";
-import { alltrackNeedsAction, datesInText, isWithinDays, parseBrDate } from "@/lib/home";
+import { Badge, Button, CompanyDot, Empty, Segmented } from "@/components/ui";
+import { formatBRL, formatDateTime } from "@/lib/format";
+import { cleanHistoryDetail, formatDay, humanSummary, publicLabel, relativeAndAbsolute } from "@/lib/copy";
+import { alltrackNeedsAction } from "@/lib/home";
+import { blockedOrders, todayKpis } from "@/lib/inbox";
 import { matchesQuery, searchPanel, type SearchHit } from "@/lib/search";
 import {
   ORDER_STATUS_LABEL,
-  STATUS_LABEL,
   approvalCardBody,
   approvalCardTitle,
-  approvalPrimaryAction,
-  ageLabel,
   displayText,
   formatBlockReason,
-  isBlankField,
-  KIND_LABEL,
-  missingField,
-  type Approval,
   type PanelState,
   type PurchaseOrder,
-  type Quote,
 } from "@/lib/types";
 
-type Section = "inicio" | "indicadores" | "decidir" | "aprovacoes" | "cotacoes" | "pedidos" | "alltrack" | "historico";
+type Section = "hoje" | "cotacoes" | "pedidos" | "alltrack" | "historico" | "indicadores";
 type DrawerTab = "resumo" | "comparativo" | "arquivos" | "historico";
-type ListFilter = "precisa" | "pendentes" | "prontas" | "pendentes_pc" | "bloqueados" | "prazos" | "acao" | null;
+type ListFilter = "prontas" | "aguardando" | "bloqueados" | null;
 
-const NAV: { id: Section; label: string; short: string }[] = [
-  { id: "inicio", label: "Início", short: "Início" },
-  { id: "indicadores", label: "Indicadores", short: "KPIs" },
-  { id: "decidir", label: "Depende de mim", short: "Fila" },
-  { id: "aprovacoes", label: "Aprovações", short: "Aprov." },
-  { id: "cotacoes", label: "Cotações", short: "Cot." },
-  { id: "pedidos", label: "Pedidos / PCs", short: "PCs" },
-  { id: "alltrack", label: "Alltrack", short: "Track" },
-  { id: "historico", label: "Histórico", short: "Hist." },
+const NAV: { id: Section; label: string }[] = [
+  { id: "hoje", label: "Hoje" },
+  { id: "cotacoes", label: "Cotações" },
+  { id: "pedidos", label: "Pedidos / PCs" },
+  { id: "alltrack", label: "Alltrack" },
+  { id: "historico", label: "Histórico" },
 ];
 
 export function PainelApp() {
   const [state, setState] = useState<PanelState | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [section, setSection] = useState<Section>("inicio");
+  const [section, setSection] = useState<Section>("hoje");
   const [listFilter, setListFilter] = useState<ListFilter>(null);
   const [companyFilter, setCompanyFilter] = useState<string | null>(null);
   const [projectFilter, setProjectFilter] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
-  const [syncOpen, setSyncOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [drawer, setDrawer] = useState<DrawerTarget | null>(null);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>("resumo");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -114,9 +105,7 @@ export function PainelApp() {
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        load().catch(() => undefined);
-      }
+      if (document.visibilityState === "visible") load().catch(() => undefined);
     }, 12000);
     return () => window.clearInterval(timer);
   }, [load]);
@@ -131,7 +120,7 @@ export function PainelApp() {
       if (event.key === "Escape") {
         setDrawer(null);
         setSearchOpen(false);
-        setSyncOpen(false);
+        setSettingsOpen(false);
         setMenuOpen(false);
       }
     }
@@ -247,58 +236,33 @@ export function PainelApp() {
   }
 
   function openHomeTarget(target: HomeTarget) {
-    if (target.kind === "precisa") {
-      setSection("decidir");
-      setListFilter("precisa");
-      setCompanyFilter(null);
-      return;
-    }
     if (target.kind === "prontos") {
       setSection("cotacoes");
-      setListFilter("prontas");
-      setCompanyFilter(null);
+      setListFilter(null);
       return;
     }
-    if (target.kind === "pedidos") {
-      setSection("pedidos");
-      setListFilter("pendentes_pc");
-      setCompanyFilter(null);
+    if (target.kind === "aguardando") {
+      setSection("cotacoes");
+      setListFilter("aguardando");
       return;
     }
-    if (target.kind === "bloqueados") {
+    if (target.kind === "bloqueados" || target.kind === "pedidos") {
       setSection("pedidos");
       setListFilter("bloqueados");
-      setCompanyFilter(null);
       return;
     }
-    if (target.kind === "prazos") {
-      setSection("alltrack");
-      setListFilter("prazos");
-      setCompanyFilter(null);
+    if (target.kind === "historico") {
+      setSection("historico");
       return;
     }
-    if (target.kind === "alltrack") {
-      setSection("alltrack");
-      setListFilter("acao");
-      setCompanyFilter(null);
-      return;
-    }
-    if (target.kind === "empresa") {
-      setSection("cotacoes");
-      setListFilter(null);
-      setCompanyFilter(target.companyId);
-      return;
-    }
-    setSection("historico");
-    setListFilter(null);
-    setCompanyFilter(null);
+    setSection("hoje");
   }
 
   function openHit(hit: SearchHit) {
     setQuery("");
     setSearchOpen(false);
     if (hit.approvalId) {
-      goToSection("aprovacoes");
+      goToSection("hoje");
       openDrawer({ kind: "approval", id: hit.approvalId });
       return;
     }
@@ -318,7 +282,7 @@ export function PainelApp() {
   if (error && !state) {
     return (
       <main className="flex min-h-screen items-center justify-center p-6">
-        <div className="max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6">
+        <div className="max-w-md rounded-lg border border-[var(--border)] bg-[var(--surface)] p-6">
           <h1 className="text-lg font-semibold">Painel Compras</h1>
           <p className="mt-2 text-sm text-[var(--muted)]">{error}</p>
         </div>
@@ -328,218 +292,144 @@ export function PainelApp() {
 
   if (!state) {
     return (
-      <main className="flex min-h-screen items-center justify-center text-sm text-[var(--muted)]">
-        Carregando o painel…
-      </main>
+      <main className="flex min-h-screen items-center justify-center text-sm text-[var(--muted)]">Carregando o painel…</main>
     );
   }
 
-  const companyName = (id: string | null) => state.companies.find((company) => company.id === id)?.name ?? "—";
+  const companyName = (id: string | null) => state.companies.find((company) => company.id === id)?.name ?? "";
+  const kpis = todayKpis(state);
 
   return (
     <div className="flex h-screen overflow-hidden bg-[var(--bg)] text-[var(--text)]">
-      {menuOpen ? (
-        <button
-          type="button"
-          aria-label="Fechar menu"
-          className="fixed inset-0 z-30 bg-black/50 lg:hidden"
-          onClick={() => setMenuOpen(false)}
-        />
-      ) : null}
+      {menuOpen ? <button type="button" aria-label="Fechar menu" className="fixed inset-0 z-30 bg-black/30 lg:hidden" onClick={() => setMenuOpen(false)} /> : null}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex h-screen w-64 flex-col border-r border-[var(--border)] bg-[var(--sidebar)] transition-transform lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex h-screen w-56 flex-col border-r border-[var(--border)] bg-[var(--sidebar)] transition-transform lg:static lg:translate-x-0 ${
           menuOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="border-b border-[var(--border)] px-4 py-4">
-          <p className="text-[11px] uppercase tracking-[0.16em] text-[var(--faint)]">Grupo Alltech</p>
-          <h1 className="mt-1 text-base font-semibold">Painel Compras</h1>
-          <p className="mt-1 text-xs text-[var(--muted)]">{state.viewer.name}</p>
-          <p className="mt-1 text-[11px] text-[var(--faint)]">{state.viewer.role === "admin" ? "Admin" : "Visualização"}</p>
+        <div className="px-4 py-4">
+          <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--faint)]">Grupo Alltech</p>
+          <h1 className="mt-1 text-[15px] font-semibold">Painel Compras</h1>
         </div>
-        <nav className="flex flex-1 flex-col gap-1 p-3">
+        <nav className="flex flex-1 flex-col gap-0.5 px-2">
           {NAV.map((item) => {
-            const count =
-              item.id === "decidir"
-                ? state.counters.paraDecidir
-                : item.id === "aprovacoes"
-                  ? state.counters.aprovacoes
-                  : item.id === "pedidos"
-                    ? state.orders.filter((order) => order.status === "bloqueado").length
-                    : null;
+            const count = item.id === "hoje" ? kpis.inbox.length : item.id === "pedidos" ? blockedOrders(state).length : null;
             const active = section === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => goToSection(item.id)}
-                className={`flex items-center justify-between rounded-lg px-3 py-2 text-left text-sm ${
-                  active ? "bg-[var(--surface-2)] text-[var(--text)]" : "text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
+                className={`flex h-8 items-center justify-between rounded-md px-2.5 text-left text-[13px] ${
+                  active ? "bg-[var(--surface)] font-medium text-[var(--text)] shadow-[var(--shadow)]" : "text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
                 }`}
               >
                 <span>{item.label}</span>
-                {count ? (
-                  <span className="rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[11px] text-[var(--text)]">{count}</span>
-                ) : null}
+                {count ? <span className="tabular-nums text-[11px] text-[var(--faint)]">{count}</span> : null}
               </button>
             );
           })}
         </nav>
-        <p className="border-t border-[var(--border)] px-4 py-3 text-[11px] leading-5 text-[var(--faint)]">
-          {state.sampleData ? "Dados de demonstração" : "Dados sincronizados"}
-        </p>
+        <div className="border-t border-[var(--border)] p-3">
+          <p className="truncate text-[12px] text-[var(--muted)]">{state.viewer.name}</p>
+          <p className="text-[11px] text-[var(--faint)]">{state.sampleData ? "Dados de demonstração" : "Sincronizado"}</p>
+        </div>
       </aside>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="z-20 shrink-0 border-b border-[var(--border)] bg-[var(--bg)] px-3 py-3 sm:px-5">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              className="rounded-lg border border-[var(--border)] px-2.5 py-2 text-sm lg:hidden"
-              onClick={() => setMenuOpen(true)}
-              aria-label="Abrir menu"
-            >
-              Menu
-            </button>
-            <div className="relative min-w-0 flex-1">
-              <input
-                ref={searchRef}
-                value={query}
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                  setSearchOpen(true);
-                }}
-                onFocus={() => setSearchOpen(true)}
-                placeholder="Buscar"
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] placeholder:text-[var(--faint)]"
-                aria-label="Busca global"
-              />
-              <span className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--border)] px-1.5 py-0.5 text-[10px] text-[var(--faint)] sm:inline">
-                Ctrl+K
-              </span>
-              {searchOpen && query.trim() ? (
-                <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl">
-                  {hits.length === 0 ? (
-                    <p className="px-3 py-3 text-sm text-[var(--muted)]">Nenhum resultado.</p>
-                  ) : (
-                    hits.map((hit) => (
-                      <button
-                        key={`${hit.kind}-${hit.id}`}
-                        type="button"
-                        className="block w-full border-b border-[var(--border)] px-3 py-2 text-left last:border-b-0 hover:bg-[var(--surface-2)]"
-                        onClick={() => openHit(hit)}
-                      >
-                        <span className="block text-sm">{hit.title}</span>
-                        <span className="block truncate text-xs text-[var(--muted)]">{hit.subtitle}</span>
-                      </button>
-                    ))
-                  )}
-                </div>
-              ) : null}
-            </div>
-            {state.viewer.canWrite ? (
-              <>
-                <button
-                  type="button"
-                  className="hidden rounded-lg border border-[var(--border)] px-2.5 py-2 text-xs sm:inline"
-                  disabled={busyId === "alltrack"}
-                  onClick={() => refreshAlltrack()}
-                >
-                  Atualizar Alltrack
-                </button>
-                <button
-                  type="button"
-                  className="hidden rounded-lg border border-[var(--border)] px-2.5 py-2 text-xs md:inline"
-                  disabled={busyId === "sync"}
-                  onClick={() => fileRef.current?.click()}
-                >
-                  Importar snapshot JSON
-                </button>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept="application/json,.json"
-                  className="hidden"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    event.target.value = "";
-                    if (file) void importSnapshot(file);
-                  }}
-                />
-              </>
-            ) : null}
-            <div className="hidden min-w-0 text-right sm:block">
-              <p className="truncate text-xs">{state.viewer.name}</p>
-              <p className="text-[11px] text-[var(--faint)]">{state.viewer.role === "admin" ? "Admin" : "Visualização"}</p>
-            </div>
-            {state.viewer.role === "admin" ? (
-              <button type="button" className="rounded-lg border border-[var(--border)] px-2.5 py-2 text-xs" onClick={() => setUsersOpen(true)}>
-                Usuários
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="rounded-lg border border-[var(--border)] px-2.5 py-2 text-xs"
-              onClick={() => {
-                void fetch("/api/auth/logout", { method: "POST" }).then(() => {
-                  window.location.href = "/login";
-                });
+        <header className="z-20 flex h-12 shrink-0 items-center gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-3 sm:px-4">
+          <Button className="lg:hidden" onClick={() => setMenuOpen(true)} aria-label="Abrir menu">
+            Menu
+          </Button>
+          <div className="relative min-w-0 flex-1">
+            <input
+              ref={searchRef}
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setSearchOpen(true);
               }}
-            >
-              Sair
-            </button>
-            <div className="relative">
-              <button
-                type="button"
-                aria-label="Status de sincronização"
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)]"
-                onClick={() => setSyncOpen((open) => !open)}
-              >
-                <span className={`h-2 w-2 rounded-full ${state.sync.status === "sincronizado" ? "bg-[var(--ok)]" : "bg-[var(--amber)]"}`} />
-              </button>
-            </div>
+              onFocus={() => setSearchOpen(true)}
+              placeholder="Buscar"
+              className="h-8 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 text-[13px] placeholder:text-[var(--faint)]"
+              aria-label="Busca global"
+            />
+            <span className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 text-[10px] text-[var(--faint)] sm:inline">Ctrl+K</span>
+            {searchOpen && query.trim() ? (
+              <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-lg">
+                {hits.length === 0 ? (
+                  <p className="px-3 py-3 text-sm text-[var(--muted)]">Nenhum resultado.</p>
+                ) : (
+                  hits.map((hit) => (
+                    <button
+                      key={`${hit.kind}-${hit.id}`}
+                      type="button"
+                      className="block w-full border-b border-[var(--border)] px-3 py-2 text-left last:border-b-0 hover:bg-[var(--surface-2)]"
+                      onClick={() => openHit(hit)}
+                    >
+                      <span className="block text-sm">{hit.title}</span>
+                      <span className="block truncate text-xs text-[var(--muted)]">{hit.subtitle}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            ) : null}
           </div>
-          {section === "inicio" ? null : (
-            <div className="mt-3 grid grid-cols-2 gap-2 xl:grid-cols-4">
-              <Counter label="Depende de mim" value={state.counters.paraDecidir} tone="amber" onClick={() => goToSection("decidir")} />
-              <Counter label="Aprovações" value={state.counters.aprovacoes} tone="amber" onClick={() => goToSection("aprovacoes")} />
-              <Counter label="Prontos p/ PC" value={state.counters.prontosPc} tone="blue" onClick={() => goToSection("cotacoes")} />
-              <Counter
-                label="Dúvidas >48h"
-                value={state.counters.duvidas48h}
-                tone="rose"
-                onClick={() => {
-                  goToSection("decidir");
-                  window.setTimeout(() => {
-                    document.getElementById("duvidas")?.scrollIntoView({ behavior: "smooth", block: "start" });
-                  }, 50);
-                }}
-              />
-            </div>
-          )}
-          {syncOpen ? (
-            <div className="mt-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
-              <p className="text-sm font-medium">Sincronização</p>
-              <p className="mt-1 text-xs leading-5 text-[var(--muted)]">{state.sync.message}</p>
-              <p className="mt-1 text-xs text-[var(--faint)]">
-                Origem: {state.sync.source} · Última atualização: {formatDateTime(state.sync.lastSyncAt)}
-              </p>
-            </div>
-          ) : null}
+          <div className="relative">
+            <Button onClick={() => setSettingsOpen((open) => !open)} aria-expanded={settingsOpen}>
+              Configurações
+            </Button>
+            {settingsOpen ? (
+              <div className="absolute right-0 z-30 mt-1 w-56 rounded-lg border border-[var(--border)] bg-[var(--surface)] py-1 shadow-lg">
+                {state.viewer.canWrite ? (
+                  <>
+                    <button type="button" className="block w-full px-3 py-1.5 text-left text-[13px] hover:bg-[var(--surface-2)]" onClick={() => { setSettingsOpen(false); void refreshAlltrack(); }}>
+                      Atualizar Alltrack
+                    </button>
+                    <button type="button" className="block w-full px-3 py-1.5 text-left text-[13px] hover:bg-[var(--surface-2)]" onClick={() => { setSettingsOpen(false); fileRef.current?.click(); }}>
+                      Importar snapshot JSON
+                    </button>
+                  </>
+                ) : null}
+                {state.viewer.role === "admin" ? (
+                  <button type="button" className="block w-full px-3 py-1.5 text-left text-[13px] hover:bg-[var(--surface-2)]" onClick={() => { setSettingsOpen(false); setUsersOpen(true); }}>
+                    Usuários
+                  </button>
+                ) : null}
+                <button type="button" className="block w-full px-3 py-1.5 text-left text-[13px] hover:bg-[var(--surface-2)]" onClick={() => { setSettingsOpen(false); setSection("indicadores"); }}>
+                  Indicadores
+                </button>
+                <button
+                  type="button"
+                  className="block w-full px-3 py-1.5 text-left text-[13px] hover:bg-[var(--surface-2)]"
+                  onClick={() => {
+                    void fetch("/api/auth/logout", { method: "POST" }).then(() => {
+                      window.location.href = "/login";
+                    });
+                  }}
+                >
+                  Sair
+                </button>
+              </div>
+            ) : null}
+          </div>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) void importSnapshot(file);
+            }}
+          />
         </header>
 
-        <main className="panel-scroll min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-4 pb-24 sm:px-5 lg:pb-4">
-          {section === "inicio" ? (
-            <HomeView
-              state={state}
-              drafts={drafts}
-              busyId={busyId}
-              companyName={companyName}
-              onNavigate={openHomeTarget}
-              onOpen={openDrawer}
-              onAction={runAction}
-            />
+        <main className="panel-scroll min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-4 pb-20 sm:px-5 lg:pb-5">
+          {section === "hoje" ? (
+            <HomeView state={state} drafts={drafts} busyId={busyId} companyName={companyName} onNavigate={openHomeTarget} onOpen={openDrawer} onAction={runAction} />
           ) : null}
           {section === "indicadores" ? (
             <IndicadoresView
@@ -549,45 +439,17 @@ export function PainelApp() {
                 setSection("cotacoes");
                 setProjectFilter(project);
                 setListFilter(null);
-                setCompanyFilter(null);
               }}
-            />
-          ) : null}
-          {section === "decidir" ? (
-            <DecideView
-              state={state}
-              query={query}
-              drafts={drafts}
-              busyId={busyId}
-              companyName={companyName}
-              precisaOnly={listFilter === "precisa"}
-              onClearFilter={() => setListFilter(null)}
-              onDraft={(id, value) => setDrafts((current) => ({ ...current, [id]: value }))}
-              onAction={runAction}
-              onOpen={openDrawer}
-              onCsv={downloadCsv}
-            />
-          ) : null}
-          {section === "aprovacoes" ? (
-            <ApprovalsView
-              approvals={state.approvals}
-              query={query}
-              drafts={drafts}
-              busyId={busyId}
-              pendingOnly={listFilter === "pendentes"}
-              canWrite={state.viewer.canWrite}
-              onClearFilter={() => setListFilter(null)}
-              onDraft={(id, value) => setDrafts((current) => ({ ...current, [id]: value }))}
-              onAction={runAction}
-              onOpen={openDrawer}
             />
           ) : null}
           {section === "cotacoes" ? (
             <QuotesBoard
+              key={`${listFilter ?? "none"}-${projectFilter ?? ""}-${companyFilter ?? ""}`}
               state={state}
               query={query}
               companyName={companyName}
               readyOnly={listFilter === "prontas"}
+              waitingOnly={listFilter === "aguardando"}
               companyId={companyFilter}
               project={projectFilter}
               busyId={busyId}
@@ -602,472 +464,38 @@ export function PainelApp() {
             />
           ) : null}
           {section === "pedidos" ? (
-            <OrdersView
-              orders={state.orders}
-              query={query}
-              companyName={companyName}
-              onOpen={openDrawer}
-              pendingOnly={listFilter === "pendentes_pc"}
-              blockedOnly={listFilter === "bloqueados"}
-              onClearFilter={() => setListFilter(null)}
-            />
+            <OrdersView orders={state.orders} query={query} companyName={companyName} onOpen={openDrawer} blockedOnly={listFilter === "bloqueados"} onClearFilter={() => setListFilter(null)} />
           ) : null}
-          {section === "alltrack" ? (
-            <AlltrackView
-              state={state}
-              query={query}
-              actionOnly={listFilter === "acao"}
-              deadlinesOnly={listFilter === "prazos"}
-              project={projectFilter}
-              busy={busyId === "alltrack"}
-              onRefresh={() => refreshAlltrack()}
-              onImport={() => fileRef.current?.click()}
-              onClearFilter={() => {
-                setListFilter(null);
-                setProjectFilter(null);
-              }}
-            />
-          ) : null}
+          {section === "alltrack" ? <AlltrackView state={state} query={query} /> : null}
           {section === "historico" ? <HistoryView state={state} query={query} /> : null}
         </main>
 
-        <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border)] bg-[var(--sidebar)] px-1 py-1 lg:hidden">
-          <div className="grid grid-cols-4 gap-0.5">
-            {NAV.map((item) => {
-              const active = section === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => goToSection(item.id)}
-                  className={`rounded-lg px-0.5 py-2 text-center text-[10px] leading-4 ${
-                    active ? "bg-[var(--surface-2)] text-[var(--text)]" : "text-[var(--muted)]"
-                  }`}
-                >
-                  {item.short}
-                </button>
-              );
-            })}
+        <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border)] bg-[var(--surface)] px-1 py-1 lg:hidden">
+          <div className="grid grid-cols-5 gap-0.5">
+            {NAV.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => goToSection(item.id)}
+                className={`rounded-md px-0.5 py-2 text-center text-[11px] ${section === item.id ? "bg-[var(--surface-2)] font-medium" : "text-[var(--muted)]"}`}
+              >
+                {item.label.replace(" / PCs", "")}
+              </button>
+            ))}
           </div>
         </nav>
       </div>
 
       {notice ? (
-        <div className="fixed bottom-20 left-1/2 z-[60] -translate-x-1/2 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-4 py-2 text-sm shadow-2xl lg:bottom-4">
-          {notice}
-        </div>
+        <div className="fixed bottom-20 left-1/2 z-[60] -translate-x-1/2 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm shadow-lg lg:bottom-4">{notice}</div>
       ) : null}
 
       {usersOpen && state.viewer.role === "admin" ? <UsersPanel onClose={() => setUsersOpen(false)} /> : null}
 
       {drawer ? (
-        <DetailDrawer
-          state={state}
-          target={drawer}
-          tab={drawerTab}
-          onTab={setDrawerTab}
-          onClose={() => setDrawer(null)}
-          companyName={companyName}
-          onCsv={downloadCsv}
-        />
+        <DetailDrawer state={state} target={drawer} tab={drawerTab} onTab={setDrawerTab} onClose={() => setDrawer(null)} companyName={companyName} onCsv={downloadCsv} drafts={drafts} onDraft={(id, value) => setDrafts((current) => ({ ...current, [id]: value }))} onAction={runAction} busyId={busyId} />
       ) : null}
     </div>
-  );
-}
-
-function Counter({
-  label,
-  value,
-  tone,
-  onClick,
-}: {
-  label: string;
-  value: number;
-  tone: "amber" | "blue" | "rose";
-  onClick: () => void;
-}) {
-  const color = tone === "amber" ? "text-[var(--amber)]" : tone === "rose" ? "text-[var(--rose)]" : "text-[var(--blue)]";
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-left"
-    >
-      <span className="block text-[11px] text-[var(--muted)]">{label}</span>
-      <span className={`mt-1 block text-xl font-semibold ${value > 0 ? color : "text-[var(--text)]"}`}>{value}</span>
-    </button>
-  );
-}
-
-function DecideView({
-  state,
-  query,
-  drafts,
-  busyId,
-  companyName,
-  precisaOnly,
-  onClearFilter,
-  onDraft,
-  onAction,
-  onOpen,
-  onCsv,
-}: {
-  state: PanelState;
-  query: string;
-  drafts: Record<string, string>;
-  busyId: string | null;
-  companyName: (id: string | null) => string;
-  precisaOnly: boolean;
-  onClearFilter: () => void;
-  onDraft: (id: string, value: string) => void;
-  onAction: (payload: Record<string, unknown>, busyKey: string) => Promise<boolean>;
-  onOpen: (target: DrawerTarget) => void;
-  onCsv: (quoteId: string, kind: "pc" | "cadastro") => Promise<void>;
-}) {
-  const approvals = state.approvals.filter(
-    (item) => item.status === "pendente" && matchesQuery(`${item.supplier} ${item.recipient} ${item.project} ${item.costCenter} ${item.reason}`, query),
-  );
-  const blocked = state.orders.filter(
-    (item) => item.status === "bloqueado" && matchesQuery(`${item.pcNumber} ${item.supplier} ${item.project} ${item.costCenter}`, query),
-  );
-  const doubts = state.doubts.filter(
-    (item) =>
-      item.status === "aberta" &&
-      isOlderThan48h(item.openedAt) &&
-      matchesQuery(`${item.supplier} ${item.project} ${item.costCenter} ${item.question}`, query),
-  );
-
-  return (
-    <div className="space-y-6">
-      <SectionTitle title="Depende de mim" detail="Aprovações, pedidos bloqueados e dúvidas. Cotações ficam só na aba Cotações." />
-      {precisaOnly ? <FilterBanner label="Mostrando só o que precisa de você: aprovações pendentes e dúvidas há mais de 48 horas." onClear={onClearFilter} /> : null}
-      <section className="space-y-3">
-        <h3 className="text-sm font-medium text-[var(--muted)]">Aprovações pendentes</h3>
-        {approvals.length === 0 ? <Empty text="Nenhuma aprovação pendente." /> : null}
-        {approvals.map((approval) => (
-          <ApprovalCard
-            key={approval.id}
-            approval={approval}
-            draft={drafts[approval.id] ?? approval.draftText}
-            busy={busyId === approval.id}
-            canWrite={state.viewer.canWrite}
-            onDraft={onDraft}
-            onAction={onAction}
-            onOpen={() => onOpen({ kind: "approval", id: approval.id })}
-            onOpenQuote={approval.quoteId ? () => onOpen({ kind: "quote", id: approval.quoteId! }) : undefined}
-          />
-        ))}
-      </section>
-      {precisaOnly ? null : (
-        <section className="space-y-3">
-          <h3 className="text-sm font-medium text-[var(--muted)]">Pedidos bloqueados</h3>
-          {blocked.length === 0 ? <Empty text="Nenhum pedido bloqueado." /> : null}
-          <div className="grid gap-3 lg:grid-cols-2">
-            {blocked.map((order) => (
-              <OrderCard key={order.id} order={order} company={companyName(order.companyId)} onOpen={() => onOpen({ kind: "order", id: order.id })} />
-            ))}
-          </div>
-        </section>
-      )}
-      <section id="duvidas" className="scroll-mt-4 space-y-3">
-        <h3 className="text-sm font-medium text-[var(--muted)]">Dúvidas abertas há mais de 48 horas</h3>
-        {doubts.map((doubt) => (
-          <article key={doubt.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm font-medium">{displayText(doubt.supplier) ?? displayText(doubt.question) ?? doubt.id}</p>
-              <span className={`rounded-full border px-2 py-0.5 text-[11px] ${isOlderThan48h(doubt.openedAt) ? "border-rose-500/30 bg-rose-500/10 text-[var(--rose)]" : "border-[var(--border)] text-[var(--muted)]"}`}>
-                {ageLabel(doubt.openedAt)}
-              </span>
-            </div>
-            <p className="mt-1 text-xs text-[var(--muted)]">
-              {doubt.costCenter} · {doubt.project}
-            </p>
-            <p className="mt-2 text-sm leading-6">{doubt.question}</p>
-            {state.viewer.canWrite ? (
-              <textarea
-                value={drafts[`doubt-${doubt.id}`] ?? ""}
-                onChange={(event) => onDraft(`doubt-${doubt.id}`, event.target.value)}
-                rows={3}
-                placeholder="Resposta para a Bia"
-                className="mt-3 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
-              />
-            ) : null}
-            <div className="mt-3 flex flex-wrap gap-2">
-              {doubt.quoteId ? (
-                <button type="button" className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm" onClick={() => onOpen({ kind: "quote", id: doubt.quoteId! })}>
-                  Abrir cotação
-                </button>
-              ) : null}
-              {state.viewer.canWrite ? (
-                <button
-                  type="button"
-                  className="rounded-lg bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-white"
-                  onClick={() =>
-                    onAction(
-                      { type: "resolve_doubt", entityType: "doubt", entityId: doubt.id, answer: drafts[`doubt-${doubt.id}`] ?? "" },
-                      doubt.id,
-                    )
-                  }
-                >
-                  Marcar resolvida
-                </button>
-              ) : null}
-            </div>
-          </article>
-        ))}
-      </section>
-    </div>
-  );
-}
-
-function FilterBanner({ label, onClear }: { label: string; onClear: () => void }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm">
-      <span className="text-[var(--muted)]">{label}</span>
-      <button type="button" className="text-[var(--blue)]" onClick={onClear}>
-        Limpar filtro
-      </button>
-    </div>
-  );
-}
-
-function ApprovalsView({
-  approvals,
-  query,
-  drafts,
-  busyId,
-  pendingOnly,
-  canWrite,
-  onClearFilter,
-  onDraft,
-  onAction,
-  onOpen,
-}: {
-  approvals: Approval[];
-  query: string;
-  drafts: Record<string, string>;
-  busyId: string | null;
-  pendingOnly: boolean;
-  canWrite: boolean;
-  onClearFilter: () => void;
-  onDraft: (id: string, value: string) => void;
-  onAction: (payload: Record<string, unknown>, busyKey: string) => Promise<boolean>;
-  onOpen: (target: DrawerTarget) => void;
-}) {
-  const visible = approvals.filter(
-    (item) =>
-      (!pendingOnly || item.status === "pendente") &&
-      matchesQuery(`${item.id} ${item.supplier} ${item.recipient} ${item.project} ${item.costCenter} ${item.reason} ${item.draftText}`, query),
-  );
-  return (
-    <div className="space-y-3">
-      <SectionTitle title="Aprovações" detail="Leia o card, ajuste o rascunho e decida em um clique." />
-      {pendingOnly ? <FilterBanner label="Mostrando só aprovações pendentes." onClear={onClearFilter} /> : null}
-      {visible.map((approval) => (
-        <ApprovalCard
-          key={approval.id}
-          approval={approval}
-          draft={drafts[approval.id] ?? approval.draftText}
-          busy={busyId === approval.id}
-          canWrite={canWrite}
-          onDraft={onDraft}
-          onAction={onAction}
-          onOpen={() => onOpen({ kind: "approval", id: approval.id })}
-        />
-      ))}
-    </div>
-  );
-}
-
-function ApprovalCard({
-  approval,
-  draft,
-  busy,
-  canWrite,
-  onDraft,
-  onAction,
-  onOpen,
-  onOpenQuote,
-}: {
-  approval: Approval;
-  draft: string;
-  busy: boolean;
-  canWrite: boolean;
-  onDraft: (id: string, value: string) => void;
-  onAction: (payload: Record<string, unknown>, busyKey: string) => Promise<boolean>;
-  onOpen: () => void;
-  onOpenQuote?: () => void;
-}) {
-  const pending = approval.status === "pendente";
-  const title = approvalCardTitle(approval);
-  const body = approvalCardBody(approval, title);
-  const action = approvalPrimaryAction(approval);
-  const recipient = displayText(approval.recipient);
-  const deadline = displayText(approval.deadline);
-  const showDraft = Boolean(displayText(draft) || action.type === "approve");
-  return (
-    <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <button type="button" className="min-w-0 flex-1 text-left" onClick={onOpen}>
-          <div className="flex flex-wrap items-center gap-2">
-            {approval.kind ? (
-              <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] text-[var(--muted)]">{KIND_LABEL[approval.kind]}</span>
-            ) : null}
-            <span className="text-xs text-[var(--faint)]">{approval.id}</span>
-            <span className="text-sm font-medium">{title}</span>
-          </div>
-          {recipient ? <p className="mt-1 text-xs text-[var(--muted)]">Para {recipient}</p> : null}
-        </button>
-        {onOpenQuote ? (
-          <button type="button" className="btn-secondary text-sm" onClick={onOpenQuote}>
-            Abrir cotação
-          </button>
-        ) : null}
-        <StatusBadge status={approval.status} />
-      </div>
-      {approval.amountCents > 0 || deadline ? (
-        <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-          {approval.amountCents > 0 ? (
-            <p>
-              <span className="text-[var(--muted)]">Valor </span>
-              {formatBRL(approval.amountCents)}
-            </p>
-          ) : null}
-          {deadline ? (
-            <p>
-              <span className="text-[var(--muted)]">Prazo </span>
-              {formatPanelDate(deadline)}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-      {body ? (
-        <div className="mt-3">
-          <ExpandText text={body} />
-        </div>
-      ) : null}
-      {isBlankField(approval.refuseConsequence) ? null : (
-        <p className="mt-1 text-sm leading-6">
-          <span className="text-[var(--muted)]">Se recusar. </span>
-          {approval.refuseConsequence}
-        </p>
-      )}
-      {showDraft ? (
-        <>
-          <label className="mt-3 block text-xs text-[var(--muted)]" htmlFor={`draft-${approval.id}`}>
-            Rascunho
-          </label>
-          <textarea
-            id={`draft-${approval.id}`}
-            value={draft}
-            disabled={!pending || busy || !canWrite}
-            onChange={(event) => onDraft(approval.id, event.target.value)}
-            rows={4}
-            className="mt-1 w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm leading-6 text-[var(--text)] disabled:opacity-70"
-          />
-        </>
-      ) : null}
-      {pending && canWrite ? (
-        <div className="mt-3 flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={busy}
-            className="rounded-lg bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
-            onClick={() => onAction({ type: action.type, entityType: "approval", entityId: approval.id, draftText: draft }, approval.id)}
-          >
-            {action.label}
-          </button>
-          {action.allowRefuse ? (
-            <button
-              type="button"
-              disabled={busy}
-              className="rounded-lg border border-rose-500/40 px-3 py-2 text-sm text-[var(--rose)] disabled:opacity-60"
-              onClick={() => onAction({ type: "refuse", entityType: "approval", entityId: approval.id, draftText: draft }, approval.id)}
-            >
-              Recusar
-            </button>
-          ) : null}
-          {action.allowDismiss ? (
-            <button
-              type="button"
-              disabled={busy}
-              className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm disabled:opacity-60"
-              onClick={() => onAction({ type: "approval_dismissed", entityType: "approval", entityId: approval.id, draftText: draft }, approval.id)}
-            >
-              Desconsiderar
-            </button>
-          ) : null}
-          {showDraft ? (
-            <button
-              type="button"
-              disabled={busy}
-              className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm disabled:opacity-60"
-              onClick={() => onAction({ type: "save_edit", entityType: "approval", entityId: approval.id, draftText: draft }, approval.id)}
-            >
-              Salvar edição
-            </button>
-          ) : null}
-        </div>
-      ) : (
-        <p className="mt-3 text-xs text-[var(--muted)]">
-          {approval.decisionBy} · {formatDateTime(approval.decisionAt)}
-        </p>
-      )}
-    </article>
-  );
-}
-
-function FastenerBadge({ quote }: { quote: Quote }) {
-  const validity = fastenerValidity(quote);
-  if (!validity) return null;
-  return (
-    <span className={`mt-2 inline-flex rounded-full px-2 py-0.5 text-[11px] ${validity === "vencida" ? "bg-rose-500/10 text-[var(--rose)]" : "bg-emerald-500/10 text-[var(--ok)]"}`}>
-      {validity === "vencida" ? "Vencida (>7 dias)" : "Válida"}
-    </span>
-  );
-}
-
-function QuoteCard({
-  quote,
-  company,
-  canWrite,
-  onOpen,
-  onCsv,
-}: {
-  quote: Quote;
-  company: string;
-  canWrite: boolean;
-  onOpen: () => void;
-  onCsv: (quoteId: string, kind: "pc" | "cadastro") => Promise<void>;
-}) {
-  return (
-    <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
-      <button type="button" className="w-full text-left" onClick={onOpen}>
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="text-sm font-medium">{quote.supplier}</p>
-            <p className="mt-1 text-xs text-[var(--muted)]">
-              {quote.id} · {quote.costCenter} · {quote.project}
-            </p>
-          </div>
-          {quote.totalCents > 0 ? <p className="text-sm font-semibold">{formatBRL(quote.totalCents)}</p> : null}
-        </div>
-        <p className="mt-3 text-sm leading-6 text-[var(--text)]">{quote.itemSummary}</p>
-        <p className="mt-2 text-xs text-[var(--muted)]">{company}</p>
-        <FastenerBadge quote={quote} />
-        <p className="mt-2 text-sm">
-          <span className="text-[var(--muted)]">Próxima ação. </span>
-          {quote.nextAction}
-        </p>
-      </button>
-      <div className="mt-3">
-        {canWrite ? (
-          <button type="button" className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm" onClick={() => onCsv(quote.id, "pc")}>
-            CSV
-          </button>
-        ) : null}
-      </div>
-    </article>
   );
 }
 
@@ -1076,7 +504,6 @@ function OrdersView({
   query,
   companyName,
   onOpen,
-  pendingOnly,
   blockedOnly,
   onClearFilter,
 }: {
@@ -1084,188 +511,196 @@ function OrdersView({
   query: string;
   companyName: (id: string | null) => string;
   onOpen: (target: DrawerTarget) => void;
-  pendingOnly: boolean;
   blockedOnly: boolean;
   onClearFilter: () => void;
 }) {
-  const visible = orders.filter(
-    (order) =>
-      (!pendingOnly || order.status === "bloqueado" || order.status === "aguardando_emissao") &&
-      (!blockedOnly || order.status === "bloqueado") &&
-      matchesQuery(`${order.pcNumber} ${order.supplier} ${order.project} ${order.costCenter} ${order.itemSummary}`, query),
-  );
+  const [view, setView] = useState<"abertos" | "emitidos">(blockedOnly ? "abertos" : "abertos");
+  const visible = orders.filter((order) => {
+    if (blockedOnly && order.status !== "bloqueado") return false;
+    if (!blockedOnly && view === "abertos" && order.status === "emitido") return false;
+    if (!blockedOnly && view === "emitidos" && order.status !== "emitido") return false;
+    return matchesQuery(`${order.pcNumber} ${order.supplier} ${order.project} ${order.costCenter} ${order.itemSummary}`, query);
+  });
   return (
-    <div className="space-y-3">
-      <SectionTitle title="Pedidos / PCs" detail="Bloqueios, emissões pendentes e pedidos já enviados." />
-      {pendingOnly ? <FilterBanner label="Mostrando PCs bloqueados e pendentes de emissão." onClear={onClearFilter} /> : null}
-      {blockedOnly ? <FilterBanner label="Mostrando só PCs bloqueados." onClear={onClearFilter} /> : null}
-      <div className="grid gap-3 lg:grid-cols-2">
-        {visible.map((order) => (
-          <OrderCard key={order.id} order={order} company={companyName(order.companyId)} onOpen={() => onOpen({ kind: "order", id: order.id })} />
-        ))}
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight">Pedidos / PCs</h2>
+          <p className="mt-0.5 text-sm text-[var(--muted)]">Bloqueios, emissões e pedidos já enviados.</p>
+        </div>
+        <Segmented
+          value={blockedOnly ? "abertos" : view}
+          onChange={setView}
+          options={[
+            { id: "abertos", label: "Em aberto" },
+            { id: "emitidos", label: "Emitidos" },
+          ]}
+        />
       </div>
+      {blockedOnly ? (
+        <button type="button" className="text-[13px] text-[var(--muted)] underline-offset-2 hover:underline" onClick={onClearFilter}>
+          Limpar filtro de bloqueados
+        </button>
+      ) : null}
+      {visible.length === 0 ? (
+        <Empty title="Nenhum pedido nesta visão" detail="Os PCs sincronizados aparecem aqui." />
+      ) : (
+        <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
+          <table className="hidden w-full table-fixed text-left text-[13px] md:table">
+            <thead className="bg-[var(--surface-2)] text-[11px] uppercase tracking-wide text-[var(--muted)]">
+              <tr>
+                {["PC", "Fornecedor", "Empresa", "Projeto", "Valor", "Status"].map((column) => (
+                  <th key={column} className="px-3 py-2 font-medium">
+                    {column}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((order) => (
+                <tr key={order.id} className="cursor-pointer border-t border-[var(--border)] hover:bg-[var(--surface-2)]" onClick={() => onOpen({ kind: "order", id: order.id })}>
+                  <td className="px-3 py-2 font-medium">{order.pcNumber}</td>
+                  <td className="truncate px-3 py-2" title={order.supplier}>{publicLabel(order.supplier, "Fornecedor")}</td>
+                  <td className="truncate px-3 py-2">
+                    <span className="inline-flex max-w-full items-center gap-1.5">
+                      <CompanyDot name={companyName(order.companyId)} />
+                      <span className="truncate">{companyName(order.companyId)}</span>
+                    </span>
+                  </td>
+                  <td className="px-3 py-2">{displayText(order.project) ?? "Sem projeto"}</td>
+                  <td className="px-3 py-2 tabular-nums">{order.totalCents > 0 ? formatBRL(order.totalCents) : "Sem valor"}</td>
+                  <td className="px-3 py-2">
+                    <Badge tone={order.status === "bloqueado" ? "danger" : order.status === "emitido" ? "ok" : "neutral"}>{order.status === "aguardando_emissao" ? "A emitir" : ORDER_STATUS_LABEL[order.status]}</Badge>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="space-y-2 p-2 md:hidden">
+            {visible.map((order) => (
+              <button key={order.id} type="button" className="w-full rounded-md border border-[var(--border)] p-3 text-left" onClick={() => onOpen({ kind: "order", id: order.id })}>
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-sm font-medium">{order.pcNumber}</p>
+                  <Badge tone={order.status === "bloqueado" ? "danger" : order.status === "emitido" ? "ok" : "neutral"}>{ORDER_STATUS_LABEL[order.status]}</Badge>
+                </div>
+                <p className="text-[13px] text-[var(--muted)]">{publicLabel(order.supplier, "Fornecedor")}</p>
+                {order.totalCents > 0 ? <p className="mt-1 text-[13px] tabular-nums">{formatBRL(order.totalCents)}</p> : null}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-function OrderCard({ order, company, onOpen }: { order: PurchaseOrder; company: string; onOpen: () => void }) {
-  return (
-    <button type="button" onClick={onOpen} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-sm font-medium">{order.pcNumber}</p>
-          <p className="mt-1 text-xs text-[var(--muted)]">{order.supplier}</p>
-        </div>
-        <span
-          className={`rounded-full px-2 py-0.5 text-[11px] ${
-            order.status === "bloqueado" ? "bg-rose-500/10 text-[var(--rose)]" : "bg-[var(--surface-2)] text-[var(--text)]"
-          }`}
-        >
-          {ORDER_STATUS_LABEL[order.status]}
-        </span>
-      </div>
-      <p className="mt-3 text-sm">{order.itemSummary}</p>
-      <p className="mt-1 text-xs text-[var(--muted)]">
-        {company} · {order.costCenter} · {order.project}
-      </p>
-      {order.totalCents > 0 ? <p className="mt-2 text-sm font-medium">{formatBRL(order.totalCents)}</p> : null}
-      {formatBlockReason(order.blockReason, order.updatedAt) ? (
-        <p className="mt-2 text-sm text-[var(--rose)]">{formatBlockReason(order.blockReason, order.updatedAt)}</p>
-      ) : null}
-      <p className="mt-2 text-sm text-[var(--muted)]">{order.nextAction}</p>
-    </button>
-  );
-}
-
-function AlltrackView({
-  state,
-  query,
-  actionOnly,
-  deadlinesOnly,
-  project,
-  busy,
-  onRefresh,
-  onImport,
-  onClearFilter,
-}: {
-  state: PanelState;
-  query: string;
-  actionOnly: boolean;
-  deadlinesOnly: boolean;
-  project: string | null;
-  busy: boolean;
-  onRefresh: () => void;
-  onImport: () => void;
-  onClearFilter: () => void;
-}) {
-  const items = state.alltrack.filter((item) => {
-    if (actionOnly && !alltrackNeedsAction(item)) return false;
-    if (project && item.project !== project) return false;
-    if (deadlinesOnly) {
-      const dates = datesInText(`${item.note} ${item.status}`);
-      if (!dates.some((date) => isWithinDays(date, 7))) return false;
-    }
+function AlltrackView({ state, query }: { state: PanelState; query: string }) {
+  const [view, setView] = useState<"acao" | "andamento" | "todos">("acao");
+  const [page, setPage] = useState(0);
+  const pageSize = 40;
+  const filtered = state.alltrack.filter((item) => {
+    if (view === "acao" && !alltrackNeedsAction(item) && displayText(item.supplier)) return false;
+    if (view === "andamento" && /entregue|pedido realizado/i.test(item.status)) return false;
     return matchesQuery(`${item.code} ${item.description} ${item.company} ${item.project} ${item.supplier} ${item.status}`, query);
   });
-  const approvalDeadlines = deadlinesOnly
-    ? state.approvals.filter((approval) => {
-        if (approval.status !== "pendente") return false;
-        const date = parseBrDate(approval.deadline);
-        return date != null && isWithinDays(date, 7);
-      })
-    : [];
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const items = filtered.slice(page * pageSize, page * pageSize + pageSize);
   return (
-    <div className="space-y-3">
-      <SectionTitle title="Alltrack" detail="Acompanhamento das compras em andamento." />
-      {!state.integrations.alltrackConfigured ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm">
-          <span className="text-[var(--muted)]">Alltrack ainda sem token. Os itens atuais continuam visíveis.</span>
-          {state.viewer.canWrite ? (
-            <button type="button" className="text-[var(--blue)]" disabled={busy} onClick={onRefresh}>
-              Atualizar Alltrack
-            </button>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight">Alltrack</h2>
+          <p className="mt-0.5 text-sm text-[var(--muted)]">{filtered.length} itens nesta visão.</p>
+        </div>
+        <Segmented
+          value={view}
+          onChange={(next) => {
+            setView(next);
+            setPage(0);
+          }}
+          options={[
+            { id: "acao", label: "Precisa de ação" },
+            { id: "andamento", label: "Em andamento" },
+            { id: "todos", label: "Todos" },
+          ]}
+        />
+      </div>
+      {filtered.length === 0 ? (
+        <Empty title="Nenhum item do Alltrack" detail="Os itens sincronizados aparecem nesta tabela." />
+      ) : (
+        <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
+          <table className="hidden w-full table-fixed text-left text-[13px] md:table">
+            <thead className="bg-[var(--surface-2)] text-[11px] uppercase tracking-wide text-[var(--muted)]">
+              <tr>
+                {["Código", "Descrição", "Empresa", "Fornecedor", "Status"].map((column) => (
+                  <th key={column} className="px-3 py-2 font-medium">
+                    {column}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.id} className="border-t border-[var(--border)]">
+                  <td className="truncate px-3 py-2 font-medium">{item.code}</td>
+                  <td className="truncate px-3 py-2">{item.description}</td>
+                  <td className="truncate px-3 py-2">{item.company}</td>
+                  <td className="truncate px-3 py-2">{publicLabel(item.supplier, "Sem fornecedor")}</td>
+                  <td className="px-3 py-2">
+                    <Badge tone={alltrackNeedsAction(item) || !displayText(item.supplier) ? "warn" : "neutral"}>{displayText(item.status) ?? "Sem status"}</Badge>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="space-y-2 p-2 md:hidden">
+            {items.map((item) => (
+              <article key={item.id} className="rounded-md border border-[var(--border)] p-3">
+                <p className="text-sm font-medium">{item.description}</p>
+                <p className="text-[13px] text-[var(--muted)]">
+                  {item.code} · {publicLabel(item.supplier, "Sem fornecedor")}
+                </p>
+              </article>
+            ))}
+          </div>
+          {pages > 1 ? (
+            <div className="flex items-center justify-between border-t border-[var(--border)] px-3 py-2 text-[13px]">
+              <button type="button" className="text-[var(--muted)] disabled:opacity-40" disabled={page === 0} onClick={() => setPage((value) => Math.max(0, value - 1))}>
+                Anterior
+              </button>
+              <span className="text-[var(--muted)]">
+                {page + 1} / {pages}
+              </span>
+              <button type="button" className="text-[var(--muted)] disabled:opacity-40" disabled={page + 1 >= pages} onClick={() => setPage((value) => value + 1)}>
+                Próxima
+              </button>
+            </div>
           ) : null}
         </div>
-      ) : state.viewer.canWrite ? (
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm" disabled={busy} onClick={onRefresh}>
-            Atualizar Alltrack
-          </button>
-          <button type="button" className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm" onClick={onImport}>
-            Importar snapshot JSON
-          </button>
-        </div>
-      ) : null}
-      {actionOnly ? <FilterBanner label="Mostrando itens sem fornecedor ou sem ação." onClear={onClearFilter} /> : null}
-      {deadlinesOnly ? <FilterBanner label="Mostrando prazos e entregas dos próximos 7 dias." onClear={onClearFilter} /> : null}
-      {project ? <FilterBanner label={`Mostrando itens do projeto ${project}.`} onClear={onClearFilter} /> : null}
-      {deadlinesOnly && approvalDeadlines.length > 0 ? (
-        <ul className="space-y-2">
-          {approvalDeadlines.map((approval) => (
-            <li key={approval.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm">
-              {approvalCardTitle(approval)} · {approval.id} · prazo {formatPanelDate(approval.deadline)}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <div className="space-y-2 md:hidden">
-        {items.length === 0 ? <Empty text="Nenhum item do Alltrack nesta visão." /> : null}
-        {items.map((item) => (
-          <article key={item.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
-            <p className="text-sm font-medium">{item.description}</p>
-            <p className="mt-1 text-sm text-[var(--muted)]">{item.code} · {item.company}</p>
-            <p className="mt-1 text-sm">{[displayText(item.supplier), displayText(item.status)].filter(Boolean).join(" · ")}</p>
-            {item.note ? <p className="mt-1 text-sm text-[var(--muted)]">{item.note}</p> : null}
-          </article>
-        ))}
-      </div>
-      <div className="hidden overflow-x-auto rounded-xl border border-[var(--border)] md:block">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-[var(--surface-2)] text-xs text-[var(--muted)]">
-            <tr>
-              {["Código", "Descrição", "Empresa", "Fornecedor", "Status", "Nota"].map((column) => (
-                <th key={column} className="px-3 py-2 font-medium">
-                  {column}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <tr key={item.id} className="border-t border-[var(--border)]">
-                <td className="px-3 py-2">{item.code}</td>
-                <td className="px-3 py-2">{item.description}</td>
-                <td className="px-3 py-2">{item.company}</td>
-                <td className="px-3 py-2">{item.supplier}</td>
-                <td className="px-3 py-2">{item.status}</td>
-                <td className="px-3 py-2 text-[var(--muted)]">{item.note}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      )}
     </div>
   );
 }
 
 function HistoryView({ state, query }: { state: PanelState; query: string }) {
-  const events = state.history.filter((event) => matchesQuery(`${event.entityId} ${event.action} ${event.actorName} ${event.detail} ${event.finalText ?? ""}`, query));
+  const events = state.history
+    .filter((event) => !/sem resposta|social com|@lid|varredura completa|organização caixa|painel_sync|eventos pc casados|comprador · alltrack api/i.test(event.detail))
+    .filter((event) => matchesQuery(`${event.action} ${event.actorName} ${event.detail} ${event.finalText ?? ""}`, query))
+    .filter((event, index, list) => index === 0 || cleanHistoryDetail(event.detail) !== cleanHistoryDetail(list[index - 1].detail));
   return (
-    <div className="space-y-3">
-      <SectionTitle title="Histórico" detail="Quem decidiu, quando e com qual texto." />
-      <ol className="space-y-2">
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-lg font-semibold tracking-tight">Histórico</h2>
+        <p className="mt-0.5 text-sm text-[var(--muted)]">Quem decidiu e quando.</p>
+      </div>
+      <ol className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
         {events.map((event) => (
-          <li key={event.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm font-medium">
-                {event.entityId} · {event.action}
-              </p>
-              <p className="text-xs text-[var(--muted)]">{formatDateTime(event.createdAt)}</p>
+          <li key={event.id} className="border-t border-[var(--border)] px-3 py-2.5 first:border-t-0">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <p className="text-[13px] font-medium">{cleanHistoryDetail(event.detail)}</p>
+              <p className="text-[12px] text-[var(--faint)]">{relativeAndAbsolute(event.createdAt)}</p>
             </div>
-            <p className="mt-1 text-sm text-[var(--muted)]">
-              {event.actorName} — {event.detail}
-            </p>
-            {event.finalText ? <p className="mt-2 whitespace-pre-wrap text-sm leading-6">{event.finalText}</p> : null}
+            <p className="text-[12px] text-[var(--muted)]">{event.actorName}</p>
           </li>
         ))}
       </ol>
@@ -1281,6 +716,10 @@ function DetailDrawer({
   onClose,
   companyName,
   onCsv,
+  drafts,
+  onDraft,
+  onAction,
+  busyId,
 }: {
   state: PanelState;
   target: DrawerTarget;
@@ -1289,13 +728,17 @@ function DetailDrawer({
   onClose: () => void;
   companyName: (id: string | null) => string;
   onCsv: (quoteId: string, kind: "pc" | "cadastro") => Promise<void>;
+  drafts: Record<string, string>;
+  onDraft: (id: string, value: string) => void;
+  onAction: (payload: Record<string, unknown>, busyKey: string, success?: string) => Promise<boolean>;
+  busyId: string | null;
 }) {
   const approval = target.kind === "approval" ? state.approvals.find((item) => item.id === target.id) : undefined;
   const order = target.kind === "order" ? state.orders.find((item) => item.id === target.id) : undefined;
   const quoteId = target.kind === "quote" ? target.id : approval?.quoteId ?? order?.quoteId ?? null;
   const quote = quoteId ? state.quotes.find((item) => item.id === quoteId) : undefined;
   const history = state.history.filter((event) => event.entityId === target.id || (quoteId != null && event.entityId === quoteId));
-  const [preview, setPreview] = useState<string>("");
+  const [preview, setPreview] = useState("");
 
   useEffect(() => {
     if (!quoteId || tab !== "arquivos") return;
@@ -1305,40 +748,32 @@ function DetailDrawer({
       .catch(() => setPreview(""));
   }, [quoteId, tab]);
 
-  const title = approval ? approvalCardTitle(approval) : order?.pcNumber ?? quote?.supplier ?? target.id;
+  const title = approval ? approvalCardTitle(approval) : order?.pcNumber ?? quote?.supplier ?? "Detalhe";
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <button type="button" aria-label="Fechar detalhe" className="absolute inset-0 bg-black/50" onClick={onClose} />
-      <aside className="relative flex h-full w-full max-w-5xl flex-col border-l border-[var(--border)] bg-[var(--sidebar)] shadow-2xl">
-        <div className="flex items-start justify-between gap-3 border-b border-[var(--border)] px-4 py-4">
+      <button type="button" aria-label="Fechar detalhe" className="absolute inset-0 bg-black/20" onClick={onClose} />
+      <aside className="relative flex h-full w-full max-w-xl flex-col border-l border-[var(--border)] bg-[var(--surface)] shadow-xl">
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--border)] px-4 py-3">
           <div>
-            <p className="text-xs text-[var(--muted)]">{quote?.id ?? approval?.id ?? order?.id}</p>
             <h2 className="text-base font-semibold">{title}</h2>
-            <p className="mt-1 text-xs text-[var(--muted)]">
+            <p className="mt-0.5 text-[12px] text-[var(--muted)]">
               {companyName(quote?.companyId ?? order?.companyId ?? approval?.companyId ?? null)}
-              {quote ? ` · ${quote.costCenter}` : ""}
+              {quote?.project ? ` · ${quote.project}` : ""}
             </p>
           </div>
-          <button type="button" className="rounded-lg border border-[var(--border)] px-2 py-1 text-sm" onClick={onClose}>
-            Fechar
-          </button>
+          <Button onClick={onClose}>Fechar</Button>
         </div>
-        <div className="flex flex-wrap gap-1 border-b border-[var(--border)] px-3 py-2">
+        <div className="flex gap-1 border-b border-[var(--border)] px-3 py-2">
           {(
             [
-              ["resumo", "Resumo & Itens"],
+              ["resumo", "Resumo"],
               ["comparativo", "Comparativo"],
-              ["arquivos", "Arquivos & CSV"],
+              ["arquivos", "CSV"],
               ["historico", "Histórico"],
             ] as const
           ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onTab(id)}
-              className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm ${tab === id ? "bg-[var(--surface-2)]" : "text-[var(--muted)]"}`}
-            >
+            <button key={id} type="button" onClick={() => onTab(id)} className={`h-8 rounded-md px-2.5 text-[13px] ${tab === id ? "bg-[var(--surface-2)] font-medium" : "text-[var(--muted)]"}`}>
               {label}
             </button>
           ))}
@@ -1358,33 +793,67 @@ function DetailDrawer({
               ) : null}
               {approval ? (
                 <div className="space-y-2 text-sm leading-6">
-                  {approvalCardBody(approval, approvalCardTitle(approval)) ? (
-                    <ExpandText text={approvalCardBody(approval, approvalCardTitle(approval)) ?? ""} />
+                  {humanSummary(approvalCardBody(approval, approvalCardTitle(approval))) ? <ExpandText text={humanSummary(approvalCardBody(approval, approvalCardTitle(approval))) ?? ""} /> : null}
+                  {approval.amountCents > 0 ? <p>{formatBRL(approval.amountCents)}</p> : null}
+                  {formatDay(approval.deadline) ? <p className="text-[var(--muted)]">Prazo {formatDay(approval.deadline)}</p> : null}
+                  {state.viewer.canWrite && approval.status === "pendente" ? (
+                    <>
+                      <textarea
+                        value={drafts[approval.id] ?? approval.draftText}
+                        onChange={(event) => onDraft(approval.id, event.target.value)}
+                        rows={5}
+                        className="w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+                      />
+                      <div className="flex flex-wrap gap-1.5">
+                        <Button
+                          variant="primary"
+                          disabled={busyId === approval.id}
+                          onClick={() =>
+                            onAction(
+                              { type: approval.kind === "aprovacao" || (approval.kind == null && approval.amountCents > 0) ? "approve" : "approval_resolved", entityType: "approval", entityId: approval.id, draftText: drafts[approval.id] ?? approval.draftText },
+                              approval.id,
+                            )
+                          }
+                        >
+                          {approval.actionLabel || (approval.kind === "aprovacao" || approval.amountCents > 0 ? "Aprovar" : "Marcar resolvido")}
+                        </Button>
+                        {approval.kind === "aprovacao" || (approval.kind == null && approval.amountCents > 0) ? (
+                          <Button
+                            variant="danger"
+                            disabled={busyId === approval.id}
+                            onClick={() => onAction({ type: "refuse", entityType: "approval", entityId: approval.id, draftText: drafts[approval.id] ?? approval.draftText }, approval.id)}
+                          >
+                            Recusar
+                          </Button>
+                        ) : (
+                          <Button
+                            disabled={busyId === approval.id}
+                            onClick={() => onAction({ type: "approval_dismissed", entityType: "approval", entityId: approval.id, draftText: drafts[approval.id] ?? approval.draftText }, approval.id)}
+                          >
+                            Desconsiderar
+                          </Button>
+                        )}
+                      </div>
+                    </>
                   ) : null}
-                  {isBlankField(approval.refuseConsequence) ? null : (
-                    <p className="text-[var(--muted)]">Se recusar: {approval.refuseConsequence}</p>
-                  )}
-                  <p className="whitespace-pre-wrap">{approval.finalText ?? approval.draftText}</p>
                 </div>
               ) : null}
               {order ? (
                 <div className="space-y-2 text-sm">
                   <p>{order.itemSummary}</p>
                   {order.totalCents > 0 ? <p>{formatBRL(order.totalCents)}</p> : null}
-                  {formatBlockReason(order.blockReason, order.updatedAt) ? (
-                    <p className="text-[var(--rose)]">{formatBlockReason(order.blockReason, order.updatedAt)}</p>
-                  ) : null}
+                  {formatBlockReason(order.blockReason, order.updatedAt) ? <p className="text-[var(--rose)]">{formatBlockReason(order.blockReason, order.updatedAt)}</p> : null}
                 </div>
               ) : null}
               {quote ? (
                 <>
-                  <p className="text-sm leading-6 text-[var(--text)]">{quote.budgetSummary}</p>
-                  <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
-                    <table className="w-full text-left text-sm">
-                      <thead className="bg-[var(--surface-2)] text-xs text-[var(--muted)]">
+                  {displayText(quote.budgetSummary) ? <p className="text-sm leading-6">{quote.budgetSummary}</p> : null}
+                  <div className="overflow-x-auto rounded-md border border-[var(--border)]">
+                    <table className="w-full text-left text-[13px]">
+                      <thead className="bg-[var(--surface-2)] text-[11px] text-[var(--muted)]">
                         <tr>
-                          {["Item", "Qtd", "Protheus", "SB1", "Total"].map((column) => (
-                            <th key={column} className="px-2 py-2 font-medium">
+                          {["Item", "Qtd", "Total"].map((column) => (
+                            <th key={column} className="px-2 py-1.5 font-medium">
                               {column}
                             </th>
                           ))}
@@ -1393,60 +862,28 @@ function DetailDrawer({
                       <tbody>
                         {quote.items.map((item) => (
                           <tr key={item.id} className="border-t border-[var(--border)]">
-                            <td className="px-2 py-2">{item.description}</td>
-                            <td className="px-2 py-2">
+                            <td className="px-2 py-1.5">{item.description}</td>
+                            <td className="px-2 py-1.5">
                               {item.qty} {item.unit}
                             </td>
-                            <td className="px-2 py-2">{item.protheusCode ?? <Gap />}</td>
-                            <td className="px-2 py-2">{item.sb1Code ?? <Gap />}</td>
-                            <td className="px-2 py-2">{item.totalCents ? formatBRL(item.totalCents) : null}</td>
+                            <td className="px-2 py-1.5">{item.totalCents ? formatBRL(item.totalCents) : "—"}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
-                  <p className="text-xs text-[var(--muted)]">
-                    CC {quote.costCenter} · {quote.project}
-                  </p>
                 </>
               ) : null}
             </div>
           ) : null}
-
           {tab === "comparativo" ? (
             quote && quote.comparisons.length > 0 ? (
-              <>
-              <div className="space-y-3 md:hidden">
-                {quote.comparisons.map((row) => (
-                  <article key={row.id} className="rounded-lg border border-[var(--border)] p-3">
-                    <p className="text-sm font-medium">{row.supplier}</p>
-                    <dl className="mt-2 grid grid-cols-2 gap-2 text-sm">
-                      {(
-                        [
-                          ["Total", row.total],
-                          ["Frete", row.freight],
-                          ["Prazo", row.leadTime],
-                          ["Pagamento", row.payment],
-                          ["IPI", row.ipi],
-                          ["Validade", row.validity],
-                          ["Marca", row.brand],
-                        ] as const
-                      ).map(([label, value]) => (
-                        <div key={label}>
-                          <dt className="text-[11px] text-[var(--muted)]">{label}</dt>
-                          <dd className="mt-0.5">{missingField(value) ? <Gap /> : value}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </article>
-                ))}
-              </div>
-              <div className="hidden overflow-x-auto rounded-lg border border-[var(--border)] md:block">
-                <table className="min-w-[720px] w-full text-left text-sm">
-                  <thead className="bg-[var(--surface-2)] text-xs text-[var(--muted)]">
+              <div className="overflow-x-auto rounded-md border border-[var(--border)]">
+                <table className="w-full text-left text-[13px]">
+                  <thead className="bg-[var(--surface-2)] text-[11px] text-[var(--muted)]">
                     <tr>
-                      {["Fornecedor", "Total", "Frete", "Prazo", "Pagamento", "IPI", "Validade", "Marca"].map((column) => (
-                        <th key={column} className="px-2 py-2 font-medium">
+                      {["Fornecedor", "Total", "Frete", "Prazo", "Validade"].map((column) => (
+                        <th key={column} className="px-2 py-1.5 font-medium">
                           {column}
                         </th>
                       ))}
@@ -1455,58 +892,48 @@ function DetailDrawer({
                   <tbody>
                     {quote.comparisons.map((row) => (
                       <tr key={row.id} className="border-t border-[var(--border)]">
-                        <td className="whitespace-nowrap px-2 py-2">{row.supplier}</td>
-                        <td className="whitespace-nowrap px-2 py-2">{missingField(row.total) ? <Gap /> : row.total}</td>
-                        <td className="whitespace-nowrap px-2 py-2">{missingField(row.freight) ? <Gap /> : row.freight}</td>
-                        <td className="whitespace-nowrap px-2 py-2">{missingField(row.leadTime) ? <Gap /> : row.leadTime}</td>
-                        <td className="whitespace-nowrap px-2 py-2">{missingField(row.payment) ? <Gap /> : row.payment}</td>
-                        <td className="whitespace-nowrap px-2 py-2">{missingField(row.ipi) ? <Gap /> : row.ipi}</td>
-                        <td className="whitespace-nowrap px-2 py-2">{missingField(row.validity) ? <Gap /> : row.validity}</td>
-                        <td className="whitespace-nowrap px-2 py-2">{missingField(row.brand) ? <Gap /> : row.brand}</td>
+                        <td className="px-2 py-1.5">{row.supplier}</td>
+                        <td className="px-2 py-1.5">{displayText(row.total) ?? "—"}</td>
+                        <td className="px-2 py-1.5">{displayText(row.freight) ?? "—"}</td>
+                        <td className="px-2 py-1.5">{displayText(row.leadTime) ?? "—"}</td>
+                        <td className="px-2 py-1.5">{displayText(row.validity) ?? "—"}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              </>
             ) : (
-              <p className="text-sm text-[var(--muted)]">Não há comparativo para este card.</p>
+              <p className="text-sm text-[var(--muted)]">Não há comparativo para este item.</p>
             )
           ) : null}
-
           {tab === "arquivos" ? (
             <div className="space-y-3">
               {quote ? (
                 <>
-                  <p className="text-sm leading-6 text-[var(--text)]">{quote.budgetSummary}</p>
                   {state.viewer.canWrite ? (
-                    <div className="flex flex-wrap gap-2">
-                      <button type="button" className="rounded-lg bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white" onClick={() => onCsv(quote.id, "pc")}>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Button variant="primary" onClick={() => onCsv(quote.id, "pc")}>
                         Baixar CSV do PC
-                      </button>
-                      <button type="button" className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm" onClick={() => onCsv(quote.id, "cadastro")}>
-                        Baixar CSV de cadastro
-                      </button>
+                      </Button>
+                      <Button onClick={() => onCsv(quote.id, "cadastro")}>CSV de cadastro</Button>
                     </div>
                   ) : null}
-                  <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3 text-xs leading-5 text-[var(--text)]">{preview || "Montando preview…"}</pre>
+                  <pre className="overflow-x-auto rounded-md border border-[var(--border)] bg-[var(--bg)] p-3 text-[11px] leading-5">{preview || "Montando preview…"}</pre>
                 </>
               ) : (
-                <p className="text-sm text-[var(--muted)]">Sem arquivos para este card.</p>
+                <p className="text-sm text-[var(--muted)]">Sem arquivos para este item.</p>
               )}
             </div>
           ) : null}
-
           {tab === "historico" ? (
             <ol className="space-y-2">
-              {history.length === 0 ? <Empty text="Ainda não há histórico neste card." /> : null}
+              {history.length === 0 ? <p className="text-sm text-[var(--muted)]">Ainda não há histórico neste item.</p> : null}
               {history.map((event) => (
-                <li key={event.id} className="rounded-lg border border-[var(--border)] p-3">
-                  <p className="text-sm">{event.detail}</p>
-                  <p className="mt-1 text-xs text-[var(--muted)]">
+                <li key={event.id} className="rounded-md border border-[var(--border)] p-3">
+                  <p className="text-sm">{cleanHistoryDetail(event.detail)}</p>
+                  <p className="mt-1 text-[12px] text-[var(--muted)]">
                     {event.actorName} · {formatDateTime(event.createdAt)}
                   </p>
-                  {event.finalText ? <p className="mt-2 whitespace-pre-wrap text-sm">{event.finalText}</p> : null}
                 </li>
               ))}
             </ol>
@@ -1515,33 +942,4 @@ function DetailDrawer({
       </aside>
     </div>
   );
-}
-
-function StatusBadge({ status }: { status: Approval["status"] }) {
-  const tone =
-    status === "aprovado"
-      ? "border-emerald-500/30 bg-emerald-500/10 text-[var(--ok)]"
-      : status === "recusado"
-        ? "border-rose-500/30 bg-rose-500/10 text-[var(--rose)]"
-        : status === "resolvido"
-          ? "border-emerald-500/30 bg-emerald-500/10 text-[var(--ok)]"
-          : "border-amber-500/30 bg-amber-500/10 text-[var(--amber)]";
-  return <span className={`rounded-full border px-2 py-0.5 text-[11px] ${tone}`}>{STATUS_LABEL[status]}</span>;
-}
-
-function Gap() {
-  return null;
-}
-
-function SectionTitle({ title, detail }: { title: string; detail: string }) {
-  return (
-    <div>
-      <h2 className="text-lg font-semibold">{title}</h2>
-      <p className="mt-1 text-sm text-[var(--muted)]">{detail}</p>
-    </div>
-  );
-}
-
-function Empty({ text }: { text: string }) {
-  return <p className="rounded-xl border border-dashed border-[var(--border)] px-4 py-6 text-sm text-[var(--muted)]">{text}</p>;
 }

@@ -70,17 +70,17 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center p-6">
-      <form onSubmit={onSubmit} className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6">
-        <p className="text-[11px] uppercase tracking-[0.16em] text-[var(--faint)]">Grupo Alltech</p>
+    <main className="flex min-h-screen items-center justify-center bg-[var(--bg)] p-6">
+      <form onSubmit={onSubmit} className="w-full max-w-sm rounded-lg border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow)]">
+        <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--faint)]">Grupo Alltech</p>
         <h1 className="mt-1 text-lg font-semibold">Painel Compras</h1>
-        <p className="mt-2 text-sm text-[var(--muted)]">Entre com seu e-mail e senha.</p>
+        <p className="mt-1 text-sm text-[var(--muted)]">Entre com seu e-mail e senha.</p>
         {locked ? (
-          <p className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-[var(--amber)]">
+          <p className="mt-4 rounded-md bg-[var(--amber-bg)] px-3 py-2 text-sm text-[var(--amber)]">
             O dono precisa configurar SESSION_SECRET nos Secrets do app. O login permanece bloqueado até isso.
           </p>
         ) : null}
-        <label className="mt-4 block text-xs text-[var(--muted)]" htmlFor="email">
+        <label className="mt-4 block text-[12px] text-[var(--muted)]" htmlFor="email">
           E-mail
         </label>
         <input
@@ -89,10 +89,10 @@ export default function LoginPage() {
           value={email}
           disabled={locked || busy}
           onChange={(event) => setEmail(event.target.value)}
-          className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+          className="mt-1 h-9 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 text-sm"
           autoComplete="username"
         />
-        <label className="mt-3 block text-xs text-[var(--muted)]" htmlFor="password">
+        <label className="mt-3 block text-[12px] text-[var(--muted)]" htmlFor="password">
           Senha
         </label>
         <input
@@ -101,24 +101,20 @@ export default function LoginPage() {
           value={password}
           disabled={locked || busy}
           onChange={(event) => setPassword(event.target.value)}
-          className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+          className="mt-1 h-9 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 text-sm"
           autoComplete="current-password"
         />
         {error && !locked ? <p className="mt-3 text-sm text-[var(--rose)]">{error}</p> : null}
-        <button
-          type="submit"
-          disabled={locked || busy}
-          className="mt-4 w-full rounded-lg bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
-        >
+        <button type="submit" disabled={locked || busy} className="mt-4 h-9 w-full rounded-md bg-[var(--accent)] text-sm font-medium text-white disabled:opacity-60">
           Entrar
         </button>
         <button
           type="button"
           disabled={locked || busy}
           onClick={() => void enterWithGrokBot()}
-          className="mt-3 w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm disabled:opacity-60"
+          className="mt-2 h-9 w-full rounded-md border border-[var(--border)] text-sm disabled:opacity-60"
         >
-          Entrar com conta Grok Bot (Admin)
+          Entrar com conta Grok Bot
         </button>
       </form>
     </main>
