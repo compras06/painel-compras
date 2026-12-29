@@ -26,7 +26,19 @@ export function UsersPanel({ onClose }: { onClose: () => void }) {
   }
 
   useEffect(() => {
-    load().catch((err: unknown) => setError(err instanceof Error ? err.message : "Falha ao listar."));
+    let cancelled = false;
+    fetch("/api/users", { cache: "no-store" })
+      .then(async (response) => {
+        const data = (await response.json()) as { users?: UserRow[]; error?: string };
+        if (!response.ok) throw new Error(data.error || "Não foi possível listar usuários.");
+        if (!cancelled) setUsers(data.users ?? []);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Falha ao listar.");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   async function create(event: FormEvent) {

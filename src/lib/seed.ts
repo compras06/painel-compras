@@ -70,6 +70,21 @@ async function enrichDemo(scope: Scope, query: Query): Promise<void> {
     [scope],
   );
   await query(
+    `insert into quotes (
+      id, scope, company_id, stage, supplier, project, cost_center, item_summary, total_cents,
+      next_action, ready_for_pc, doubt_open, budget_summary, updated_at
+    ) values ($1,$2,$3,'orcado_aguardando_pc','FUSOPAR',$4,'CC-4102','Parafusos sextavados e porcas M8',186400,'Emitir PC',true,false,$5,$6)
+     on conflict (id) do nothing`,
+    [
+      id("COT-1091"),
+      scope,
+      id("robotica-matriz"),
+      "Linha de solda robótica",
+      "CSV do pedido ainda não: fornecedor FUSOPAR: 1 cadastro pelo nome (006637/00) sem confirmação por CNPJ.",
+      "2026-12-18T12:00:00.000Z",
+    ],
+  );
+  await query(
     `update orders set issued_at = coalesce(issued_at, case when status = 'emitido' then updated_at else null end),
        released_at = coalesce(released_at, updated_at)
      where scope = $1`,

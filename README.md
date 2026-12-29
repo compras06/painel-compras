@@ -4,13 +4,11 @@ Painel operacional de compras do Grupo Alltech, em português, para decisão rá
 
 ## O que o painel faz
 
-- Tela **Início**, visão padrão com KPIs, fila urgente, resumo por empresa, prazos de 7 dias e pulso da última rodada.
-- Aba **Indicadores**, com saving, ciclo, OTIF, gasto, gargalos, automação da Bia e saldo por projeto/CC.
-- Fila **Para decidir**, com aprovações, cotações prontas para PC, pedidos bloqueados e dúvidas abertas há mais de 48 horas.
-- Aprovações de WhatsApp e e-mail com rascunho editável. Aprovar, recusar e salvar edição gravam no servidor e entram no histórico.
-- Cotações agrupadas por empresa e etapa, com visão em tabela.
-- Detalhe lateral com itens, comparativo, CSV no formato Protheus e histórico.
-- APIs para a rotina de sincronização: `GET /api/state`, `POST /api/actions`, `GET /api/actions/pending` e `POST /api/sync`.
+- Tela **Hoje**, com KPIs que batem com as listas e uma caixa única de ações (aprovar, decidir, responder, acompanhar).
+- **Cotações** em tabela densa, agrupadas por fornecedor, com visões Para agir, Aguardando fornecedor e Encerradas.
+- **Pedidos / PCs**, **Alltrack** e **Histórico**.
+- Funções de admin (importar snapshot, atualizar Alltrack, usuários) no menu Configurações.
+- APIs para a rotina de sincronização: `GET /api/state`, `POST /api/actions`, `GET /api/actions/pending`, `POST /api/actions/ack` e `POST /api/sync`.
 
 Os dados iniciais são de demonstração. Fornecedores e contatos são fictícios.
 
@@ -29,7 +27,7 @@ Sem `DATABASE_URL`, o app usa PGlite em `.pglite/`. No ambiente publicado, a pla
 
 `ALLTRACK_API_TOKEN` libera a leitura paginada do Alltrack em `POST /api/alltrack/refresh`. O painel nunca chama `update_item`.
 
-`BIA_SYNC_TOKEN` autoriza `POST /api/sync` e `GET /api/actions/pending` pelo header `x-bia-sync-token` ou `Authorization: Bearer`. No app publicado, o proxy do Grok Bot ainda exige login ou chave de API antes da rota; enquanto o app não for público, a carga prática é o botão **Importar snapshot JSON** com o dono logado.
+`BIA_SYNC_TOKEN` autoriza `POST /api/sync` e `GET /api/actions/pending` pelo header `x-bia-sync-token` ou `Authorization: Bearer`.
 
 ### Schema de `POST /api/sync`
 
@@ -62,4 +60,4 @@ Sem `DATABASE_URL`, o app usa PGlite em `.pglite/`. No ambiente publicado, a pla
 }
 ```
 
-`quotes`, `approvals` e `orders` são obrigatórios. Valores monetários vão em centavos. O snapshot substitui os dados de demonstração e grava o horário da sincronização.
+`quotes`, `approvals` e `orders` são obrigatórios. Aprovações aceitam `kind`, `actionLabel` e `title`. Valores monetários vão em centavos. O snapshot substitui os dados de demonstração e grava o horário da sincronização.

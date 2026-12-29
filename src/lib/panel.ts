@@ -611,10 +611,10 @@ export async function applySync(scope: Scope, actor: Actor, snapshot: Record<str
           text(row.quoteId, 40) ? internalId(scope, String(row.quoteId)) : null,
           row.channel === "email" ? "email" : "whatsapp",
           text(row.recipient, 160) ?? "não informado",
-          text(row.supplier, 160) ?? "não informado",
+          text(row.supplier, 160) ?? text(row.title, 160) ?? "não informado",
           Math.max(0, Math.round(Number(row.amountCents ?? 0))),
           text(row.deadline, 40) ?? "não informado",
-          text(row.reason, 4000) ?? "",
+          text(row.reason, 4000) ?? text(row.title, 4000) ?? "",
           text(row.refuseConsequence, 4000) ?? "",
           text(row.draftText, 4000) ?? "",
           row.status === "aprovado" || row.status === "recusado" || row.status === "resolvido" ? row.status : "pendente",
@@ -798,7 +798,7 @@ function countActions(approvals: Approval[], quotes: Quote[], orders: PurchaseOr
   const keys = new Set<string>();
   for (const item of approvals.filter((approval) => approval.status === "pendente")) keys.add(`a:${item.id}`);
   for (const item of orders.filter((order) => order.status === "bloqueado")) keys.add(`o:${item.id}`);
-  for (const item of openDoubts) keys.add(`d:${item.id}`);
+  for (const item of doubts.filter((doubt) => doubt.status === "aberta")) keys.add(`d:${item.id}`);
   return {
     paraDecidir: keys.size,
     aprovacoes: pending,
