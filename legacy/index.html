@@ -712,7 +712,7 @@ body{font-size:14px;line-height:1.35}
 #drawer{width:min(520px,92vw);max-width:min(520px,92vw)}
 #drawer-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:19}
 #drawer.on + #drawer-bg,#drawer-bg.on{display:block}
-.dv{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;border:1px solid var(--bd);border-radius:8px;overflow:hidden;background:var(--card)}
+.dv{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;border:1px solid var(--bd);border-radius:8px;overflow:hidden;background:var(--card)}
 .dvc{height:56px;min-height:56px;max-height:56px;display:flex;align-items:center;gap:10px;padding:8px 12px;border:none;border-right:1px solid var(--bd);border-radius:0;background:transparent;min-width:0}
 .dvc:last-child{border-right:none}
 .dvc .v{font-size:22px;line-height:1;font-weight:700}
@@ -736,10 +736,14 @@ h2,.urg-t,.col .hd b{font-size:16px;line-height:1.3}
 .kpis-cot{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 8px}
 .kpis-cot .chipf{display:inline-flex;align-items:center;gap:6px}
 .kpis-cot .chipf b{font-size:14px}
-.lista-h,.pc.hc.std.lin{grid-template-columns:12px minmax(240px,1.2fr) minmax(200px,1.6fr) 120px 148px 32px}
+.lista-h,.pc.hc.std.lin{grid-template-columns:12px minmax(200px,1.1fr) minmax(160px,1.5fr) 108px 128px 96px 32px}
 .pc.hc.std.lin .lin-nome{text-overflow:clip}
-.pc.hc.std.lin .lin-prazo{width:148px}
-.pc.hc.std.lin .lin-prazo{width:136px}
+.pc.hc.std.lin .lin-prazo,.pc.hc.std.lin .lin-parado{width:auto;text-align:right;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;color:var(--tx2)}
+.pc.hc.std.lin .lin-prazo.atraso{color:var(--err)}
+.fil-curta{color:var(--tx2);font-weight:500;font-size:12px;margin-right:6px}
+.chipf.zero{opacity:.45}
+nav button .n.neutro{background:#2A2E33;color:var(--tx2)}
+.sync-atraso{color:var(--warn)}
 button.b,a.b{height:32px;min-height:32px}
 #drawer .acts .b{height:32px;min-height:32px}
 .ln.pcl{height:44px;max-height:44px}
@@ -862,9 +866,9 @@ function btnUrg(alvo,obj){if(!alvo)return "";if(isUrgente(alvo,obj))return '<but
   return '<button class="b urg-add" data-aj="Fixa este card no topo da aba Início" onclick="event.stopPropagation();acao(\'marcar_urgente\',\''+esc(alvo)+'\',{titulo:\'Mover para Urgentes\'},true)">Fixar no Início</button>'}
 function camposLinha(item){var h=(item&&item.resumo_humano)||{};
   return {titulo:h.titulo||item.titulo||"",falta:h.falta||item.falta||"",prazo:h.prazo||item.prazo||"",idade:item.idade||h.idade||item.parado_txt||"",tipo:item.tipo||h.tipo||"",aconteceu:h.aconteceu||item.detalhe||"",quem:h.quem||"",fornecedor:item.fornecedor_exib||h.fornecedor||item.fornecedor||""}}
-function cardUrg(u){var h=camposLinha(u);return cardH(h,{id:u.id,bloco:u.bloco,venc:u.vencida,cls:"urg-card",tituloFonte:u.titulo,tipo:h.tipo||"Urgente",idade:h.idade,prazo:h.prazo,tag:'<span>'+esc(h.tipo||"Urgente")+'</span>'})}
-function blocoUrgGeral(){var l=listaUrgentes();if(!l.length)return "";
-  return '<div class="urg-bloco" id="urg-bloco"><div class="urg-hd"><div class="urg-t">Urgentes — me cobraram <span class="urg-s">'+l.length+'</span></div></div><div class="lista">'+cabLista()+l.map(cardUrg).join("")+'</div></div>'}
+function cardUrg(u){var h=camposLinha(u);var id=String(u.id||"");var click=id.indexOf("pend:")==0?"abrirPend('"+esc(u.pend_id||id.slice(5))+"')":"abrirAprov('"+esc(id)+"')";return cardH(h,{id:u.id,bloco:u.bloco,filial:filialCurta(u.bloco),venc:!!u.vencida,cls:"urg-card",tituloFonte:u.titulo,tipo:h.tipo||"Urgente",prazoFull:h.prazo,idade:h.idade,prazo:h.prazo,click:click})}
+function blocoUrgGeral(){var l=listaUrgentes().slice(0,5);if(!l.length)return "";
+  return '<div class="urg-bloco" id="urg-bloco"><div class="urg-hd"><div class="urg-t">Urgentes <span class="urg-s">'+l.length+'</span></div></div><div class="lista">'+cabLista()+l.map(cardUrg).join("")+'</div></div>'}
 function vUrg(){var l=listaUrgentes();
   var o=frase('<b>'+(l.length?l.length+' item'+(l.length==1?'':'s')+' que te cobraram — trate estes primeiro':'Nada em Urgentes')+'</b>');
   if(!l.length)o+='<div class="muted">Use “Fixar no Início” em um card para trazer para cá. O sync não desfaz a marcação.</div>';
@@ -900,8 +904,9 @@ function render(){
   if(typeof pintarAlerta==="function")pintarAlerta(atrasada,proxTxt);
   else{var al=(D.alerta||[]).slice(); if(atrasada) al.unshift("Dados do painel atrasados: a sincronização não rodou no horário previsto ("+(proxTxt||"")+").");
   document.getElementById("alerta").innerHTML=al.length?'<div class="alerta"><b>Atenção:</b> '+al.map(esc).join(" · ")+'</div>':"";}
-  var _nUrg=listaUrgentes().length;window._urgN=_nUrg;var _nPend=D.pendencias.filter(function(p){return !p.em_rotina&&p.tipo_acao!="decisao"&&!p.oculta_outra_aba&&!p.em_urgentes&&!assuntoCotacao(p)}).length;var cnt={geral:_nUrg,dep:_nPend+D.aprovacoes.length,bot:D.timeline.filter(function(t){return t.quando.slice(0,10)==D.gerado_em.slice(0,10)}).length,cot:(D.quadro_cotacoes?D.quadro_cotacoes.respondidas.filter(function(g){return !g.em_urgentes}).length:0),pend:D.pendencias.filter(function(p){return !p.em_rotina&&p.tipo_acao!="decisao"&&!p.oculta_outra_aba&&!p.em_urgentes&&!assuntoCotacao(p)}).length,aprov:D.aprovacoes.length,res:D.residuos?D.residuos.n_pcs_alta:null,exec:D.timeline.filter(function(t){return t.quando.slice(0,10)==D.gerado_em.slice(0,10)}).length};
-  document.getElementById("nav").innerHTML='<span class="nav-grp">Operação</span>'+ABAS.filter(function(a){return ["geral","dep","sol","cot","pcs","res"].indexOf(a[0])>=0}).map(function(a){return '<button class="'+(a[0]==ABA?"on":"")+(a[0]=="geral"&&_nUrg>0?" tab-urg":"")+'" onclick="aba(\''+a[0]+'\')">'+a[1]+(cnt[a[0]]!=null?'<span class="n">'+cnt[a[0]]+'</span>':'')+'</button>'}).join("")+'<span class="nav-grp">Monitoramento</span>'+ABAS.filter(function(a){return ["bot","alltrack","ind"].indexOf(a[0])>=0}).map(function(a){return '<button class="'+(a[0]==ABA?"on":"")+'" onclick="aba(\''+a[0]+'\')">'+a[1]+(cnt[a[0]]!=null?'<span class="n">'+cnt[a[0]]+'</span>':'')+'</button>'}).join("");
+  var _nUrg=listaUrgentes().length;window._urgN=_nUrg;var _nPend=D.pendencias.filter(function(p){return !p.em_rotina&&p.tipo_acao!="decisao"&&!p.oculta_outra_aba&&!p.em_urgentes&&!assuntoCotacao(p)}).length;var nDuvAT=0;(D.alerta_blocos||[]).forEach(function(b){if(b.id=="evpc"){var md=String(b.texto||"").match(/(\d+)/);if(md)nDuvAT=+md[1]}});
+  var cnt={geral:_nUrg,dep:_nPend+D.aprovacoes.length,bot:D.timeline.filter(function(t){return t.quando.slice(0,10)==D.gerado_em.slice(0,10)}).length,cot:(D.quadro_cotacoes?D.quadro_cotacoes.respondidas.filter(function(g){return !g.em_urgentes}).length:0),alltrack:nDuvAT,pend:D.pendencias.filter(function(p){return !p.em_rotina&&p.tipo_acao!="decisao"&&!p.oculta_outra_aba&&!p.em_urgentes&&!assuntoCotacao(p)}).length,aprov:D.aprovacoes.length,res:D.residuos?D.residuos.n_pcs_alta:null,exec:D.timeline.filter(function(t){return t.quando.slice(0,10)==D.gerado_em.slice(0,10)}).length};
+  document.getElementById("nav").innerHTML='<span class="nav-grp">Operação</span>'+ABAS.filter(function(a){return ["geral","dep","sol","cot","pcs","res"].indexOf(a[0])>=0}).map(function(a){return '<button class="'+(a[0]==ABA?"on":"")+(a[0]=="geral"&&_nUrg>0?" tab-urg":"")+'" title="'+(a[0]=="cot"?"Prontas para pedir e aguardando cadastro":"")+'" onclick="aba(\''+a[0]+'\')">'+a[1]+(cnt[a[0]]!=null?'<span class="n">'+cnt[a[0]]+'</span>':'')+'</button>'}).join("")+'<span class="nav-grp">Monitoramento</span>'+ABAS.filter(function(a){return ["bot","alltrack","ind"].indexOf(a[0])>=0}).map(function(a){return '<button class="'+(a[0]==ABA?"on":"")+'" title="'+(a[0]=="bot"?"ações dos bots hoje":(a[0]=="alltrack"?"itens em dúvida":""))+'" onclick="aba(\''+a[0]+'\')">'+a[1]+(cnt[a[0]]?'<span class="n neutro">'+cnt[a[0]]+'</span>':'')+'</button>'}).join("");
   var ft=document.getElementById("foot");if(ft)ft.innerHTML="";
   ({cot:vCot,geral:vGeral,dep:vDep,pcs:vPcs,res:vRes,sol:vSol,alltrack:vAlltrack,bot:vBot,ind:vInd})[ABA]();
 }
@@ -931,10 +936,10 @@ function idsUrgentes(){var ids={};listaUrgentes().forEach(function(u){ids[u.id]=
   return ids}
 function tabEsperando(l){var urg=idsUrgentes();l=l.filter(function(a){if(urg[a.id])return false;var u=instrucoes(a.id);return !(u.length&&u[u.length-1].status=="feito")}).sort(function(a,b){var ua=a.urg in URG?URG[a.urg]:2,ub=b.urg in URG?URG[b.urg]:2;return ua-ub||((b.parado_min||0)-(a.parado_min||0))});
   return '<div class="lista">'+cabLista()+l.map(function(a){var h=camposLinha(a);var id=esc(JSON.stringify(a.id));
-    return cardH(h,{id:a.id,bloco:a.bloco,tipo:h.tipo,tituloFonte:a.titulo,contato:a.contato||a.fornecedor,venc:!!(a.vencida||(a.parado_min||0)>=7*24*60||/atrasado|vencid/i.test(h.prazo||"")),idade:h.idade,prazo:h.prazo,click:"abrirAprov("+id+")",tag:'<span>'+esc(h.tipo||"Item")+'</span>',extra:primEsp(a,id)})}).join("")+'</div>'}
+    return cardH(h,{id:a.id,bloco:a.bloco,tipo:h.tipo,tituloFonte:a.titulo,rascunho:/rascunho/i.test(a.tipo||""),dataRascunho:a.parado_txt||"",contato:a.contato||a.fornecedor,venc:!!(a.vencida||(/atrasado desde/i.test(h.prazo||"")&&!/hoje/i.test(h.prazo||""))),prazoFull:h.prazo,idade:h.idade,prazo:h.prazo,click:"abrirAprov("+id+")",extra:primEsp(a,id)})}).join("")+'</div>'}
 function primEsp(a,id){var fa=filaAberta(a.id);if(fa)return '<button class="b" disabled data-aj="Você já pediu isto ('+esc(String(fa.tipo||"").replace(/_/g," "))+(fa.criado_em?' às '+hm(fa.criado_em):'')+'). A rotina está cuidando; não precisa clicar de novo.">'+(fa.status=="em_execucao"?"Em execução":"Na fila")+'</button>';var m=String(a.id).indexOf("pc:")==0&&(a.titulo||"").match(/PC (\d{6})/),l=m?linhaPc(m[1]):null;
   if(l&&l.etapa==1)return btnCobrarAprov(l);
-  return '<button class="b pri" data-aj="Abre o card direto no campo &quot;O que você quer que eu faça&quot; para você escrever a instrução e mandar executar." onclick="execDireto('+id+')">Executar</button>'}
+  return '<button class="b pri" data-aj="Abre o card para revisar." onclick="abrirAprov('+id+')">'+(/rascunho/i.test(a.tipo||"")?"Revisar rascunho":"Executar")+'</button>'}
 function execDireto(id){abrirAprov(id);setTimeout(function(){var e=document.getElementById("ix");if(e){e.scrollIntoView({block:"center"});e.focus()}},60)}
 var ICO_TL={email:"✉️",email_enviado:"✉️",email_outro:"✉️",cotacao_enviada:"✉️",pc_enviado:"✉️",whatsapp:"💬",alltrack:"📋",painel:"🖥️",nf_lancada:"📁",interno:"⚙️",rascunho:"📝"};
 var GENERICO=/^(compras?|vendas?|nfe?|financeiro|comercial|contato|adm|atendimento|fiscal|faturamento|orcamentos?|sac|noreply|no-reply|guias)\d*$/i;
@@ -1115,7 +1120,22 @@ function prazoHumano(raw){var s=String(raw||"").trim();
   if(/hoje/i.test(s)&&desde&&desde[2])return "hoje "+desde[2];
   s=s.replace(/^parado há\s+/i,"há ").replace(/^até hoje\s+/i,"hoje ");
   return s.replace(/^atrasado desde\s+/i,"")}
-function cabLista(){return '<div class="lista-h"><span></span><span>Nome</span><span>Assunto</span><span>Valor</span><span>Prazo</span><span></span></div>'}
+function cabLista(){return '<div class="lista-h"><span></span><span>Nome</span><span>Assunto</span><span>Valor</span><span>Prazo</span><span>Parado há</span><span></span></div>'}
+function filialCurta(chave){return ({ALS_JOI:"Allservice JOI",ALS_CXS:"Allservice CXS",ALS_JUN:"Allservice JUN",ALS_MTZ:"Allservice MTZ",ROB_MTZ:"Robótica MTZ",ROB_JAR:"Robótica JAR",OUTRAS:"Outras",CLASS:""})[chave]||""}
+function spDate(d){return new Date((d instanceof Date?d:new Date(d)).getTime()-3*3600000)}
+function hmSP(v){var d=spDate(v);if(isNaN(d))return "";return ("0"+d.getUTCDate()).slice(-2)+"/"+("0"+(d.getUTCMonth()+1)).slice(-2)+" "+("0"+d.getUTCHours()).slice(-2)+":"+("0"+d.getUTCMinutes()).slice(-2)}
+function proximaPublicacao(gerado){var g=gerado?new Date(gerado):new Date();if(isNaN(g))g=new Date();
+  var corte=new Date("2027-01-04T00:00:00-03:00");
+  if(g>=corte||new Date()>=corte){var n=new Date(g.getTime()+15*60000);n.setSeconds(0,0);return n}
+  var p=spDate(g),y=p.getUTCFullYear(),m=p.getUTCMonth(),day=p.getUTCDate(),h=p.getUTCHours(),min=p.getUTCMinutes();
+  function slot(yy,mm,dd,hh){return new Date(Date.UTC(yy,mm,dd,hh+3,20,0))}
+  var cand=null;
+  if(min<20&&h>=8&&h<=18)cand=slot(y,m,day,h);
+  else if(h<8)cand=slot(y,m,day,8);
+  else cand=slot(y,m,day+1,8);
+  for(var i=0;i<8;i++){var s=spDate(cand),dow=s.getUTCDay();if(dow>=1&&dow<=5&&cand>g)return cand;cand=slot(s.getUTCFullYear(),s.getUTCMonth(),s.getUTCDate()+1,8)}
+  return cand}
+function atrasoSync(){var prox=proximaPublicacao(D&&D.gerado_em);var atraso=Date.now()-prox.getTime();return {prox:prox,min:atraso>10*60000?Math.round(atraso/60000):0}}
 function curto60(s){s=String(s||"").replace(/\s+/g," ").trim();return s.length>60?s.slice(0,59)+"…":s}
 function nomeLinha(h,o){var n=(o&& (o.fornecedor||o.contato))||(h&& (h.fornecedor||h.fornecedor_exib||h.contato))||"";
   n=String(n||"").split(";")[0].replace(/\s+/g," ").trim();
@@ -1140,14 +1160,18 @@ function diasDe(txt){var m=String(txt||"").match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/
   var d=new Date(+m[3],+m[2]-1,+m[1]);var h=new Date();h.setHours(0,0,0,0);return Math.round((h-d)/86400000)}
 function prazoLinha(h,o,venc){var idade=String((h&&h.idade)||(o&&o.idade)||"");
   var dias=idade.match(/^(\d+)\s*d$/i);
-  if(venc){var n=diasDe((o&&o.validade)||"");if(n==null)n=diasDe((h&&h.prazo)||(o&&o.prazo)||"");if(n==null&&dias)n=+dias[1];
-    if(n==null||n<1){var hora=String((h&&h.prazo)||(o&&o.prazo)||"").match(/(\d{1,2}:\d{2})/);return hora?"vencida hoje "+hora[1]:"vencida hoje"}
-    return "vencida há "+n+(n===1?" dia":" dias")}
   var bruto=(h&&h.prazo)||(o&&o.prazo)||"";
-  if(bruto&&!/^atrasado desde/i.test(bruto))return prazoHumano(bruto);
-  if(dias)return "há "+dias[1]+(dias[1]==="1"?" dia":" dias");
-  if(o&&o.validade)return o.validade;
-  return prazoHumano(idade||bruto)}
+  if(/validade|proposta/i.test(bruto))bruto="";
+  if(venc&&bruto){var n=diasDe(bruto);if(n!=null&&n>0)return bruto.replace(/^atrasado desde\s+/i,"");return bruto.replace(/^atrasado desde\s+/i,"")}
+  if(/^parado/i.test(bruto))return "";
+  if(bruto&&!/^atrasado desde/i.test(bruto))return bruto;
+  if(bruto)return bruto.replace(/^atrasado desde\s+/i,"");
+  return ""}
+function paradoLinha(h,o){var idade=String((h&&h.idade)||(o&&o.idade)||"");
+  var d=idade.match(/^(\d+)\s*d$/i);if(d)return "há "+d[1]+(d[1]==="1"?" dia":" dias");
+  var hr=idade.match(/^(\d+)\s*h$/i);if(hr)return "há "+hr[1]+" h";
+  if(idade)return prazoHumano(idade);
+  return ""}
 function semCorte(s){return String(s||"").replace(/\u2026/g,"").replace(/\.{3,}/g,"").replace(/\s+/g," ").trim()}
 function cardH(h,o){o=o||{};h=h||{};var st=situacao(h,o),kick=txtPlano((String(o.tag||"").match(/^\s*<span[^>]*>(.*?)<\/span>/)||[0,o.tag])[1]);
   var urg=(st&&st[1]=="err")||o.venc;
@@ -1159,19 +1183,24 @@ function cardH(h,o){o=o||{};h=h||{};var st=situacao(h,o),kick=txtPlano((String(o
   var prazoBruto=h.prazo||o.prazo||"";
   if(!prazoBruto||/^atrasado desde/i.test(prazoBruto))prazoBruto=h.idade||o.idade||prazoBruto;
   var prazo=prazoHumano(prazoBruto);
-  var venc=!!(o.venc||o.vencida);
+  var temPc=!!(o.pc||h.pc);
+  var venc=!!(o.venc||o.vencida)&&!temPc&&!o.cotacao;
   var nome=nomeLinha(h,o);
   var assunto=assuntoLinha(h,o,nome);
+  if(o.rascunho){nome=assuntoLimpo(h,o)||nome;assunto=o.dataRascunho||""}
   var valor=h.valor||o.valor||"";
   var prazo=prazoLinha(h,o,venc);
-  var cor=venc?"verm":(o.cor||(urg?"amar":""));
-  var acao=o.click?'<button class="b" onclick="event.stopPropagation();'+o.click+'" aria-label="Abrir">›</button>':"";
+  var parado=paradoLinha(h,o);
+  var tip=o.prazoFull||prazo||parado;
+  var cor=venc?"verm":(o.cor||"");
+  var acao=o.click?'<button class="b" onclick="event.stopPropagation();'+o.click+'" aria-label="'+(o.rascunho?"Revisar rascunho":"Abrir")+'" title="'+(o.rascunho?"Revisar rascunho":"Abrir")+'">›</button>':"";
   return '<div class="pc hc std lin'+(venc?' venc':'')+(o.cls?' '+o.cls:'')+'" title="'+esc(falta||titulo)+'"'+(o.click?' onclick="'+o.click+'"':'')+'>'
    +'<span class="dot '+cor+'"></span>'
-   +'<span class="lin-nome">'+esc(nome)+'</span>'
+   +'<span class="lin-nome">'+(o.filial?'<span class="fil-curta">'+esc(o.filial)+'</span>':'')+esc(nome)+'</span>'
    +'<span class="lin-assunto">'+esc(assunto)+'</span>'
    +'<span class="lin-valor">'+esc(valor)+'</span>'
-   +'<span class="lin-prazo'+(venc?" atraso":"")+'">'+esc(prazo)+'</span>'
+   +'<span class="lin-prazo'+(venc?" atraso":"")+'" title="'+esc(tip)+'">'+esc(prazo||"—")+'</span>'
+   +'<span class="lin-parado" title="'+esc(tip)+'">'+esc(parado||"—")+'</span>'
    +'<span class="lin-a" onclick="event.stopPropagation()">'+acao+'</span></div>'}
 /* (26/11 12:45) barra única: downloads/atalhos à esquerda, "Urgentes" discreto, ação principal à direita */
 function barraAcoes(dl,ug,ex){if(!dl&&!ug&&!ex)return '<div class="acb"></div>';
@@ -1193,7 +1222,7 @@ function vAprov(){var A=D.aprovacoes,R=D.em_andamento_rotina||[];
   var trav=R.filter(function(a){return a.travado}).length,pcs=A.filter(function(a){return a.id.indexOf("pc:")==0}).length;
   var o=frase(contadorAbas("aprov")+'<br>'+(A.length?'<b>'+A.length+' decisões esperando você</b>'+(pcs?' · '+pcs+' pedidos esperando aprovação no Protheus':'')+(trav?' · <span style="color:var(--err)">'+trav+' itens da rotina travados</span>':''):'Nada esperando você agora.'));
   o+='<h2>Decisões rápidas (resolve com um clique aqui no painel)</h2>'+colunas(A,function(a){return a.bloco},function(a){var h=a.resumo_humano||{titulo:a.titulo,aconteceu:a.detalhe||"",falta:"Abrir e decidir.",quem:"Victor",acoes:[]};
-    return cardH(h,{id:a.id,bloco:a.bloco,venc:a.critico,tituloFonte:a.titulo,tipo:a.tipo,idade:a.parado_txt||"",click:"abrirAprov('"+esc(a.id)+"')",quemRot:a.id.indexOf("pc:")==0?"Quem aprova":"Quem resolve",tag:'<span class="tag'+(a.critico?' err':'')+'">'+esc(a.tipo.replace(/^Rotina travada: /,""))+'</span>'+(a.completar?' <span class="tag warn">texto incompleto</span>':'')})},"Nada esperando você.");
+    return cardH(h,{id:a.id,bloco:a.bloco,venc:!!(a.vencida||(/atrasado desde/i.test(h.prazo||"")&&!/hoje/i.test(h.prazo||""))),tituloFonte:a.titulo,tipo:a.tipo,rascunho:/rascunho/i.test(a.tipo||""),dataRascunho:a.parado_txt||"",prazoFull:h.prazo,idade:a.parado_txt||"",prazo:h.prazo||"",click:"abrirAprov('"+esc(a.id)+"')",quemRot:a.id.indexOf("pc:")==0?"Quem aprova":"Quem resolve"})},"Nada esperando você.");
   if(R.length)o+='<h2>Em andamento pela rotina ('+R.length+')</h2><div class="muted" style="margin-bottom:6px">Não depende de você. Se travar, volta para cima com o motivo.</div>'+colunas(R,function(a){return a.bloco},function(a){var h=a.resumo_humano||{titulo:a.titulo,aconteceu:a.proxima_etapa||"",falta:a.proxima_etapa||"",quem:a.quem||"",acoes:[]};
     h=Object.assign({},h,{falta:a.proxima_etapa&&!a.resumo_humano?a.proxima_etapa:h.falta,quem:a.quem||h.quem,prazo:a.quando||h.prazo});
     return cardH(h,{id:a.id,bloco:a.bloco,venc:!!a.travado,cls:"compact",click:"abrirAprov('"+esc(a.id)+"')",tag:a.travado?'<span class="tag err">travado: '+esc(a.travado)+'</span>':''})});
@@ -1238,19 +1267,18 @@ var ETC={abertas:["Aberta","Enviada, aguardando resposta"],em_contato:["Em conta
 function vCot(){var Q=D.quadro_cotacoes||{},F2=window._cf||{et:"",emp:"",q:"",venc:0};window._cf=F2;if(F2.q==null)F2.q="";var todas=[];
   Object.keys(ETC).forEach(function(k){(Q[k]||[]).forEach(function(g){todas.push({g:g,col:k})})});
   todas.forEach(function(x){x.et=etapaCot(x)});
-  var cnt={};ETAPAS_COT.forEach(function(e){cnt[e[0]]=todas.filter(function(x){return x.et==e[0]}).length});
+  var cnt={};ETAPAS_COT.forEach(function(e){cnt[e[0]]=todas.filter(function(x){return x.et==e[0]&&!x.g.em_urgentes&&x.col!="finalizadas"&&x.col!="atendidas"}).length});
   var velhas=todas.filter(function(x){return x.et=="orc"&&x.g.dias>=3}).length;
-  var o=frase('<b>'+(cnt.duv+cnt.cad+cnt.ped+cnt.preco+cnt.venc+cnt.min)+' cotações precisam de você</b>'+(cnt.venc?' · <span style="color:var(--err)">'+cnt.venc+' com proposta vencida</span>':'')+(cnt.preco?' · '+cnt.preco+' com preço faltando':'')+(cnt.min?' · '+cnt.min+' com pedido mínimo':'')+' · '+cnt.orc+' aguardando o fornecedor'+(cnt.contato?' · '+cnt.contato+' em contato (sem preço)':'')+(velhas?' ('+velhas+' há 3 dias ou mais)':''));
+  var o=frase('<b>'+(cnt.duv+cnt.cad+cnt.ped+cnt.preco+cnt.min)+' cotações precisam de você</b>'+(cnt.preco?' · '+cnt.preco+' com preço faltando':'')+(cnt.min?' · '+cnt.min+' com pedido mínimo':'')+' · '+cnt.orc+' aguardando o fornecedor'+(cnt.contato?' · '+cnt.contato+' em contato':''));
   var bsc=(D.bases&&D.bases.sc7)||{};var sc7txt=bsc.mtime_txt||bsc.csv_mtime||"";
   if(sc7txt)o+='<div class="muted" style="margin-top:4px">Base de pedidos (SC7): <b class="mono">'+esc(sc7txt)+'</b>'+(bsc.stale?' · <span style="color:var(--err)">desatualizada</span>':'')+'</div>';
-  var nVenc=todas.filter(function(x){return (x.g.avisos||[]).some(function(a){return a.tipo=="vencida"})}).length;
-  o+='<div class="kpis-cot">'+ETAPAS_COT.map(function(e){return '<button type="button" class="chipf'+(F2.et==e[0]?' on':'')+'" onclick="window._cf.et=window._cf.et==\''+e[0]+'\'?\'\':\''+e[0]+'\';render()"><b>'+cnt[e[0]]+'</b> '+esc(e[1])+'</button>'}).join("")+'</div>';
+  o+='<div class="kpis-cot">'+ETAPAS_COT.filter(function(e){return e[0]!="pc"}).map(function(e){return '<button type="button" class="chipf'+(cnt[e[0]]?'':' zero')+(F2.et==e[0]?' on':'')+'" onclick="window._cf.et=window._cf.et==\''+e[0]+'\'?\'\':\''+e[0]+'\';render()"><b>'+cnt[e[0]]+'</b> '+esc(e[1])+'</button>'}).join("")+'</div>';
   o+='<div class="filtros-aba"><input type="search" placeholder="Buscar fornecedor, item, projeto" value="'+esc(F2.q||"")+'" oninput="window._cf.q=this.value;clearTimeout(window._ct);window._ct=setTimeout(render,200)">'
    +'<button type="button" class="chipf'+(!F2.emp?' on':'')+'" onclick="window._cf.emp=\'\';render()">Todas</button>'
    +D.blocos.map(function(b){return '<button type="button" class="chipf'+(F2.emp==b.chave?' on':'')+'" onclick="window._cf.emp=\''+b.chave+'\';render()">'+esc(b.filial.replace("Filial ",""))+'</button>'}).join("")
-   +'<button type="button" class="chipf'+(F2.venc?' on':'')+'" onclick="window._cf.venc=window._cf.venc?0:1;render()">Vencidas '+nVenc+'</button></div>';
+   +'</div>';
   var q=String(F2.q||"").toLowerCase();
-  var L=todas.filter(function(x){if(x.g.em_urgentes||isUrgente("cot:"+x.g.id,x.g))return false;if(F2.et&&x.et!=F2.et)return false;if(!F2.et&&x.col=="finalizadas")return false;if(F2.emp&&(x.g.bloco||"CLASS")!=F2.emp)return false;if(F2.venc&&!(x.g.avisos||[]).some(function(a){return a.tipo=="vencida"}))return false;if(q){var blob=((x.g.fornecedor||"")+" "+(x.g.titulo||"")+" "+(x.g.projeto||"")+" "+(x.g.assunto||"")).toLowerCase();if(blob.indexOf(q)<0)return false}return true});
+  var L=todas.filter(function(x){if(x.g.em_urgentes||isUrgente("cot:"+x.g.id,x.g))return false;if(x.et=="pc"||x.col=="finalizadas"||x.col=="atendidas")return F2.et=="pc";if(F2.et&&x.et!=F2.et)return false;if(F2.emp&&(x.g.bloco||"CLASS")!=F2.emp)return false;if(q){var blob=((x.g.fornecedor||"")+" "+(x.g.titulo||"")+" "+(x.g.projeto||"")+" "+(x.g.assunto||"")).toLowerCase();if(blob.indexOf(q)<0)return false}return true});
   var cardCot=function(x){var g=x.g,col=x.col,sc=semCodigo(g);
     var it=(g.itens||[]).map(function(i){return i.item}).filter(Boolean);var proj=g.projeto?("Projeto "+g.projeto):"";
     var titulo=g.titulo||[g.sc&&!/^ROB/.test(g.bloco||"")?"SC "+g.sc:"",g.fornecedor,proj,it.length?(it[0].slice(0,40)+(it.length>1?" +"+(it.length-1):"")):""].filter(Boolean).join(" · ");
@@ -1306,20 +1334,17 @@ function vCot(){var Q=D.quadro_cotacoes||{},F2=window._cf||{et:"",emp:"",q:"",ve
     ex+='</div>'+linhasAT(g)+rodapeCot(g,g.id);
     var av=g.avisos.map(function(a){return '<span class="tag '+(a.tipo=="vencida"?"err":"warn")+'">'+esc(a.txt)+'</span>'}).join(" ");
     if(col=="respondidas"&&g.aguarda_revisao_fornecedor&&quem=="Victor")quem="Victor (importar as "+g.aguarda_revisao_fornecedor.n_prontas+" linhas prontas); SEW revisa as "+g.aguarda_revisao_fornecedor.n_linhas;
-    var vencCot=g.avisos.some(function(a){return a.tipo=="vencida"});
-    return cardH({titulo:g.titulo||titulo,aconteceu:ac,falta:g.falta||fa,falta_det:faDet,quem:quem,prazo:g.prazo||"",idade:g.idade||(g.dias!=null?g.dias+" d":""),acoes:acs,valor:(g.total!=null?brl(g.total):""),fornecedor:g.fornecedor_exib||g.fornecedor},{id:"cot:"+g.id,bloco:g.bloco,tipo:g.tipo||"",fornecedor:g.fornecedor_exib||String(g.fornecedor||"").split(";")[0],idade:g.idade||(g.dias!=null?g.dias+" d":""),prazo:g.prazo||"",validade:g.validade||"",valor:(g.total!=null?brl(g.total):""),venc:vencCot,cor:vencCot?"verm":(x.et=="pc"?"verde":"amar"),click:"abrirCot('"+col+"','"+g.id+"')"})};
+    return cardH({titulo:g.titulo||titulo,aconteceu:ac,falta:g.falta||fa,falta_det:faDet,quem:quem,prazo:"",idade:g.idade||(g.dias!=null?g.dias+" d":""),acoes:acs,valor:(g.total!=null?brl(g.total):""),fornecedor:g.fornecedor_exib||g.fornecedor,pc:g.pc||""},{id:"cot:"+g.id,bloco:g.bloco,tipo:g.tipo||"",cotacao:true,pc:g.pc||"",fornecedor:g.fornecedor_exib||String(g.fornecedor||"").split(";")[0],idade:g.idade||(g.dias!=null?g.dias+" d":""),prazo:"",valor:(g.total!=null?brl(g.total):""),venc:false,cor:x.et=="pc"?"verde":"amar",click:"abrirCot('"+col+"','"+g.id+"')"})};
   o+=colEtapas(L,cardCot);
   document.getElementById("main").innerHTML=o}
-var ETAPAS_COT=[["duv","Dúvida técnica","amar"],["cad","Orçado · aguardando cadastro","amar"],["ped","Orçado · aguardando pedido","amar"],["preco","Falta preço","amar"],["venc","Proposta vencida","verm"],["min","Pedido mínimo a decidir","amar"],["contato","Em contato · respondido (sem preço)","azul"],["orc","Aguardando orçamento","azul"],["pc","PC emitido / nota","verde"]];
+var ETAPAS_COT=[["orc","Aguardando orçamento","azul"],["contato","Em contato","azul"],["duv","Dúvida","amar"],["preco","Falta preço","amar"],["min","Mínimo","amar"],["cad","Aguardando cadastro","amar"],["ped","Aguardando pedido","amar"],["pc","PC emitido / nota","verde"]];
 function etapaCot(x){var g=x.g;if(g.duvida_tecnica&&g.duvida_tecnica.falta)return "duv";
-  /* (01/12) PC emitido (cobertura SC7 100% ou campo pc) não fica em "Falta preço", mesmo se faltar vlr em algum item */
   if(x.col=="atendidas"||x.col=="finalizadas"||g.resolvido_por_pc||g.pc||(g.cobertura_pc&&g.cobertura_pc.completa))return "pc";
   if(x.col=="em_contato")return "contato";if(x.col=="abertas")return "orc";
-  /* (26/11 12:45) cada pendência no seu grupo: "vencida" só com validade passada; faltar preço não é vencimento */
-  if(g.avisos.some(function(a){return a.tipo=="vencida"}))return "venc";
   if(g.avisos.some(function(a){return a.tipo=="minimo"}))return "min";
   if(!g.total_completo)return "preco";
   return semCodigo(g).length&&!g.cadastro_feito?"cad":"ped"}
+function cotPronta(g){return !(semCodigo(g).length&&!g.cadastro_feito)}
 function cotFechadas(){try{return JSON.parse(localStorage.getItem("cot_fechadas")||"{}")}catch(e){return {}}}
 function togCot(k,el){var f=cotFechadas();f[k]=!el.open;localStorage.setItem("cot_fechadas",JSON.stringify(f))}
 function colEtapas(L,render){var o='<div class="cols">',n=0,fe=cotFechadas();
@@ -1460,7 +1485,7 @@ function extraEncerrarCot(id){var g=dadosCot(id);return {fornecedor:g.fornecedor
 function confirmarPedidoEmitido(id,sid){window._cot=dadosCot(id);var pc=(val("pc-"+sid)||"").replace(/\D/g,"");if(pc&&pc.length!=6){alert("O número do PC precisa ter 6 dígitos (ou deixe vazio).");return}var x=extraEncerrarCot(id);x.pc=pc;x.sem_numero=!pc;x.titulo=x.titulo+(pc?" · PC "+pc:" · pedido feito (sem nº)");acao("lancei_pc","cot:"+id,x,true)}
 function confirmarEncerrarCot(tipo,id,sid,campo){window._cot=dadosCot(id);var x=extraEncerrarCot(id);x.texto_victor=val(campo)||"";acao(tipo,"cot:"+id,x,true)}
 function rodapeCot(g,suf){var sid=suf||g.id;
-  return '<div class="fbt" onclick="event.stopPropagation()"><button class="b pri" data-aj="Marca como pedido emitido: a cotação sai da aba e vai para o histórico. Nº do PC é opcional." onclick="abrePainel(\'pe-'+sid+'\')">Pedido emitido</button>'
+  return '<div class="fbt" onclick="event.stopPropagation()"><button class="b" data-aj="Tira a cotação da lista. O número do PC aparece quando já existe." onclick="abrePainel(\'pe-'+sid+'\')">Tirar da lista'+(g.pc?' (PC '+esc(g.pc)+')':'')+'</button>'
    +'<button class="b" data-aj="Marca a cotação como resolvida: sai da aba e vai para o histórico. Não fecha pendência vinculada do mesmo orçamento." onclick="abrePainel(\'pr-'+sid+'\')">Resolvido</button>'
    +'<button class="b" data-aj="Desconsidera esta cotação: sai da aba e vai para o histórico. Motivo é opcional. Não fecha pendência vinculada." onclick="abrePainel(\'pd-'+sid+'\')">Desconsiderar</button></div>'
    +'<div class="fp" id="pe-'+sid+'" style="display:none" onclick="event.stopPropagation()"><label>Nº do PC (opcional, 6 dígitos)<input id="pc-'+sid+'" placeholder="ex.: 004036" inputmode="numeric"></label><div class="row"><button class="b pri" onclick="confirmarPedidoEmitido(\''+g.id+'\',\''+sid+'\')">Confirmar: pedido emitido</button><span class="muted" style="font-size:12px">Não exclui: sai da lista e fica no histórico. Com o nº, Alltrack e envio do PDF seguem a regra de sempre.</span></div></div>'
@@ -1792,7 +1817,7 @@ function executarInstr(alvo,titulo){var t=(val("ix")||"").trim();if(!t){alert("E
 function autoGrow(e){e.style.height="auto";e.style.height=Math.min(e.scrollHeight+2,parseFloat(getComputedStyle(e).lineHeight||19)*15+16)+"px"}
 function pausaInfo(){var p=(D.seguranca||{}).pausa,pend=null;LOCAL.forEach(function(a){if((a.tipo=="pausa_geral"||a.tipo=="retomar")&&!(D.acoes_aplicadas||{})[a.id])pend=a.tipo});return {p:p,pend:pend}}
 function btnPausa(){var i=pausaInfo();if(i.pend)return '<span class="tag warn">'+(i.pend=="pausa_geral"?"pausa pedida":"retomada pedida")+' · vale na próxima sincronização</span>';
-  return i.p?'<button class="b pri" data-aj="Libera as rotinas de novo. Elas voltam a rodar na próxima rodada." onclick="pausar(false)">▶ Retomar rotinas</button>':'<button class="b dan" data-aj="Para TODAS as rotinas (e-mail, WhatsApp, Alltrack) na próxima rodada: nada é enviado até você retomar. Não apaga nada." onclick="pausar(true)">⏸ Pausa geral</button>'}
+  return i.p?'<button class="b pri" data-aj="Libera as rotinas de novo. Elas voltam a rodar na próxima rodada." onclick="pausar(false)">▶ Retomar rotinas</button>':'<button class="b" title="Pausa e-mail, WhatsApp e Alltrack" data-aj="Pausa e-mail, WhatsApp e Alltrack" onclick="pausar(true)">Pausar rotinas</button>'}
 function pausar(on){if(on){var m=prompt("Pausar todas as rotinas. Motivo (opcional):","");if(m===null)return;acao("pausa_geral","geral",{texto_victor:m||"pausa pelo painel"},true)}else{if(!confirm("Retomar todas as rotinas?"))return;acao("retomar","geral",{texto_victor:"retomar"},true)}}
 function engano(id){var t=D.timeline.filter(function(x){return x.id==id})[0]||{};var m=prompt("O que estava errado? (vira lição para as rotinas não repetirem)","");if(m===null)return;acao("engano","tl:"+id,{texto_victor:m,titulo:(t.titulo||"")+" · "+(t.contato||"")},true)}
 function pedeEmpresa(x){if(!x)return false;if(x.pede_empresa===false||x.sistema||String(x.id||"").indexOf("rotina:")===0)return false;return !x.bloco||x.bloco=="CLASS"}
@@ -1873,7 +1898,7 @@ window.px=function(n,t){var k=n+(t||"");if(CACHE[k])return CACHE[k];var d=PX[n];
 var ICO_REF='<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13 8a5 5 0 1 1-1.5-3.5"/><path d="M13 2.5v3h-3"/></svg>';
 function icoSaude(x){var n=(x.nome||"").toLowerCase();if(n.indexOf("whatsapp")>=0)return px("orbe");if(n.indexOf("alltrack")>=0)return px("droide");
  if(n.indexOf("outlook")>=0||n.indexOf("mail")>=0)return px("pergaminho");if(n.indexOf("y:")>=0)return px("anel");return px(x.estado=="ok"?"cristal":"cristal_am")}
-function curto(n){return n.replace(/^Base (SC7|SE2).*$/,"$1").replace("Outlook compras06","Outlook").replace("NFs no Y:","Y:").replace("Bot Alltrack","Alltrack")}
+function curto(n){return n.replace(/^Base (SC7|SE2).*$/,"$1").replace("Outlook compras06","Outlook").replace("NFs no Y:","NFs Y:").replace("Bot Alltrack","Alltrack")}
 /* alerta humanizado: sem códigos internos, nomes de arquivo ou caminhos */
 window.humano=function(s){s=String(s||"");
  s=s.replace(/\b[a-z]+(?:_[a-z]+)+:\s*/g,"").replace(/\(fonte:[^)]*\)/gi,"").replace(/[\w\-. ]+\.(csv|jsonl?|xlsx|pdf|ps1|py)\b/gi,"").replace(/[A-Z]:\\[^\s,;]*/g,"").replace(/\/workspace\/\S*/g,"");
@@ -1887,14 +1912,13 @@ function avChip(b){var t=b.texto||"",n;
  if(b.id=="sc7")return "Pedidos "+(avHora(t)||"desatualizado");
  if(b.id=="se2")return "Contas "+(avHora(t)||"desatualizado");
  if(b.id=="evpc"){n=(t.match(/(\d+)\s+eventos?/)||[])[1];return "Alltrack: "+(n||"?")+" em dúvida"}
- if(b.id=="eventos-bots"){n=b.detalhe?String(b.detalhe).split("|").filter(function(x){return x.trim()}).length:t.split(" Roteamento:")[0].split(";").length;return "Bots: "+n+" repasse"+(n>1?"s":"")+" pendente"+(n>1?"s":"")}
+ if(b.id=="eventos-bots"){n=b.detalhe?String(b.detalhe).split("|").filter(function(x){return x.trim()}).length:t.split(" Roteamento:")[0].split(";").length;var velhas=((D&&D.duvidas_escalonadas_48h)||[]).length;return "Repasses entre bots abertos: "+n+(velhas?" ("+velhas+" há mais de 2 dias)":"")}
  var r=b.rotulo||t.split(":")[0];return r.length>28?r.slice(0,26)+"…":r}
 function avBlocos(){if(!D)return [];
  var bl=(D.alerta_blocos||[]).filter(function(b){return (b.nivel||"")!="ok"}).map(function(b){return {id:b.id||"",rotulo:b.rotulo||"",texto:humano(b.texto||""),nivel:b.nivel||"erro",detalhe:b.detalhe||""}}).filter(function(b){return b.texto});
  if(!bl.length)bl=(D.alerta||[]).map(function(s,i){var h=humano(s),k=h.indexOf(":");return {id:"al"+i,rotulo:k>0&&k<40?h.slice(0,k):"",texto:h,nivel:"aviso"}}).filter(function(b){return b.texto});
- var prox=D.proxima_atualizacao?new Date(D.proxima_atualizacao):null;
- if(prox&&!isNaN(prox)&&(Date.now()-prox.getTime()>30*60000)){var hh=("0"+prox.getHours()).slice(-2)+":"+("0"+prox.getMinutes()).slice(-2);
-  bl.unshift({id:"painel-atraso",rotulo:"Painel",hora:hh,texto:"A sincronização atrasou (prevista às "+hh+"). Os dados podem estar velhos.",nivel:"aviso"})}
+ var st=atrasoSync();
+ if(st.min){bl.unshift({id:"painel-atraso",rotulo:"Painel",hora:hmSP(st.prox),texto:"A sincronização está atrasada há "+st.min+" min.",nivel:"aviso"})}
  return bl}
 function irAviso(id){aba("bot");setTimeout(function(){var e=document.getElementById("av-"+id)||document.getElementById("avisos-topo");if(e){e.scrollIntoView({block:"start"});e.classList.add("av-foco");setTimeout(function(){e.classList.remove("av-foco")},1800)}},60)}
 window.irAviso=irAviso;
@@ -1913,8 +1937,8 @@ function redesignHeader(){if(!D)return;
  document.getElementById("sem").innerHTML=D.saude.map(function(x){var ped="";if(x.chave)LOCAL.forEach(function(a){if(a.tipo=="reconectar_"+x.chave&&!(D.acoes_aplicadas||{})[a.id])ped=hm(a.criado_em)});
   var rb=x.chave?'<button class="rf'+(ped?' pedido':'')+'" title="'+(ped?'Reconexão pedida às '+ped:'Pedir para reconectar '+esc(x.nome))+'" onclick="event.stopPropagation();'+(ped?'':'reconectar(\''+x.chave+'\',\''+esc(x.nome)+'\')')+'">'+ICO_REF+'</button>':'<span style="width:4px"></span>';
   return '<div class="pill s-'+x.estado+'" title="'+esc(humano(x.detalhe))+'">'+icoSaude(x)+'<span class="dot '+x.estado+'"></span>'+esc(curto(x.nome))+(x.ultimo?' <span class="mono">'+hm(x.ultimo)+'</span>':'')+rb+'</div>'}).join("");
- var sy=document.getElementById("sync"),prox=D.proxima_atualizacao?hm(D.proxima_atualizacao):"";
- sy.innerHTML='<span class="clk mono">'+relogio()+'</span><span class="mono">dados '+hm(D.gerado_em)+(prox?' · próx. '+prox:'')+'</span>'+btnPausa();
+ var sy=document.getElementById("sync"),st=atrasoSync(),prox=st.prox?hmSP(st.prox):"";
+ sy.innerHTML='<span class="clk mono">'+relogio()+'</span><span class="mono">dados '+hmSP(D.gerado_em)+(prox?' · próx. '+prox:'')+'</span>'+(st.min?'<span class="sync-atraso">atrasado há '+st.min+' min</span>':'')+btnPausa();
  pintarAlerta();
  /* abas: operação | monitoramento */
  var nav=document.getElementById("nav"),bt={};[].slice.call(nav.querySelectorAll("button")).forEach(function(b){var m=(b.getAttribute("onclick")||"").match(/aba\('(\w+)'\)/);if(m)bt[m[1]]=b});
@@ -1931,22 +1955,25 @@ function dvc(ic,rot,v,l,s,click,hot){return '<div class="dvc'+(hot&&v?' hot':'')
 vGeral=function(){var h=D.hoje,m=document.getElementById("main"),o="",sg=D.seguranca||{},Q=D.quadro_cotacoes||{};
  if(sg.pausa)o+='<div class="alerta am" style="margin:0 0 12px">'+px("runa_v")+'<div><b>Pausa geral ligada</b> desde '+hm(sg.pausa.desde)+'. Nenhuma rotina envia nada até você retomar.</div></div>';
  var gl=D.aprovacoes.filter(function(a){return a.golpe});if(gl.length)o+='<div class="alerta" style="margin:0 0 12px">'+px("runa_v")+'<div><b>'+gl.length+' possível(is) golpe(s): mudança de dados bancários/PIX.</b> Nada é pago automaticamente.</div></div>';
- var resp=Q.respondidas||[],nCsvCad=0,nCsvPc=0;resp.forEach(function(g){(g.csvs||[]).forEach(function(c){if(c.tipo=="cadastro")nCsvCad++;else if(c.tipo=="pc")nCsvPc++})});
- var nP=h.pendencias_abertas,nV=h.pendencias_vencidas,nA=D.aprovacoes.length;
+ var resp=(Q.respondidas||[]).filter(function(g){return !g.em_urgentes}),nCsvCad=0,nCsvPc=0;resp.forEach(function(g){(g.csvs||[]).forEach(function(c){if(c.tipo=="cadastro")nCsvCad++;else if(c.tipo=="pc")nCsvPc++})});
+ var nProntas=resp.filter(cotPronta).length,nCad=resp.length-nProntas;
+ var urgIds=idsUrgentes();
+ var nP=h.pendencias_abertas,nV=h.pendencias_vencidas,nA=D.aprovacoes.filter(function(a){return !urgIds[a.id]}).length;
  o+=blocoUrgGeral();
  if(!listaUrgentes().length){
-  var urgA=(D.aprovacoes||[]).filter(function(a){return a.critico||a.urg=="vermelho"||(a.parado_min||0)>=7*24*60}).slice(0,6);
-  if(urgA.length)o+='<div class="urg-bloco"><div class="urg-hd"><div class="urg-t">Urgentes — me cobraram <span class="urg-s">'+urgA.length+'</span></div></div><div class="lista">'+cabLista()+urgA.map(function(a){var hh=camposLinha(a);return cardH(hh,{id:a.id,bloco:a.bloco,tipo:hh.tipo,tituloFonte:a.titulo,contato:a.contato||a.fornecedor,venc:!!(a.vencida||(a.parado_min||0)>=7*24*60||/atrasado|vencid/i.test(hh.prazo||"")),idade:hh.idade,prazo:hh.prazo,click:"abrirAprov('"+esc(a.id)+"')",tag:'<span>'+esc(hh.tipo||"Urgente")+'</span>'})}).join("")+'</div></div>';
+  var urgA=(D.aprovacoes||[]).filter(function(a){return a.urgente||a.em_urgentes||a.vencida||/atrasado desde (?!hoje)/i.test(((a.resumo_humano||{}).prazo)||"")}).slice(0,5);
+  if(urgA.length)o+='<div class="urg-bloco"><div class="urg-hd"><div class="urg-t">Urgentes <span class="urg-s">'+urgA.length+'</span></div></div><div class="lista">'+cabLista()+urgA.map(function(a){var hh=camposLinha(a);return cardH(hh,{id:a.id,bloco:a.bloco,filial:filialCurta(a.bloco),tipo:hh.tipo,tituloFonte:a.titulo,rascunho:/rascunho/i.test(a.tipo||""),dataRascunho:a.parado_txt||"",contato:a.contato||a.fornecedor,venc:!!(a.vencida||/atrasado desde/i.test(hh.prazo||"")&&!/hoje/i.test(hh.prazo||"")),prazoFull:hh.prazo,idade:hh.idade,prazo:hh.prazo,click:"abrirAprov('"+esc(a.id)+"')"})}).join("")+'</div></div>';
  }
  o+='<h2>'+spx("escudo","estrela")+'Depende de você</h2><div class="dv">'
-  +dvc("pergaminho","cotações",resp.length,"cotações pra pedir",(Q.respondidas||[]).filter(function(g){return g.pc_divergente}).length?'<span class="bad">PC com item divergente: abrir</span>':"fornecedor já respondeu","aba('cot')",1)
-  +dvc("bau","csvs",nCsvCad+nCsvPc,"CSVs prontos no card",nCsvCad+" de cadastro · "+nCsvPc+" de pedido · botão Baixar CSV","aba('cot')",1)
+  +dvc("pergaminho","prontas",nProntas,"Prontas para pedir","produtos já cadastrados","aba('cot')",1)
+  +dvc("pergaminho","cadastro",nCad,"Aguardando cadastro",nCad?"falta código de produto":"nada pendente","aba('cot')",nCad)
+  +dvc("bau","csvs",nCsvPc,"CSVs de pedido · "+nCsvCad+" de cadastro","Baixar no card","aba('cot')",1)
   +dvc("selo","aprovações",nA,"aprovações",nA?"esperando sua decisão":"nada para aprovar","aba('aprov')",1)
   +dvc(nV?"runa_v":"runa","pendências",nP,"pendências abertas",nV?'<span class="bad">'+nV+' vencidas</span>':"nenhuma vencida","aba('pend')",nV)
   +dvc("droide","OCs",(D.hoje&&D.hoje.ocs_prestadores_linhas)||((D.ocs_prestadores||[]).reduce(function(s,x){return s+(x.n_linhas||(x.linhas||[]).length||1)},0)),(((D.hoje&&D.hoje.ocs_prestadores_linhas)||((D.ocs_prestadores||[]).reduce(function(s,x){return s+(x.n_linhas||(x.linhas||[]).length||1)},0)))===1?"OC de montagem a abrir":"OCs de montagem a abrir"),(D.hoje&&D.hoje.ocs_prestadores_total)?(brl(D.hoje.ocs_prestadores_total)+" · "+((D.ocs_prestadores||[]).length)+" fornecedor"+(((D.ocs_prestadores||[]).length)===1?"":"es")):((D.ocs_prestadores||[]).length?"sem Nº Pedido":"nenhuma"),"aba('alltrack')",(D.hoje&&D.hoje.ocs_prestadores_linhas)||(D.ocs_prestadores||[]).length)
   +'</div>';
  var esp=D.aprovacoes.filter(function(a){var u=instrucoes(a.id);return !(u.length&&u[u.length-1].status=="feito")});
- o+='<h2>'+px("selo")+'Esperando você <span class="sec-n">'+esp.filter(function(a){return !idsUrgentes()[a.id]}).length+'</span></h2>'+(esp.length?tabEsperando(D.aprovacoes):'<div class="okbar">'+px("selo")+'Nada esperando você agora.</div>');
+ o+='<div style="margin:8px 0 12px"><a href="#" onclick="aba(\'dep\');return false">Ver todas as decisões ('+esp.length+')</a></div>';
  o+=blocoOcsPrestadores();
  /* filiais */
  function painel(emp,cls){var bs=D.blocos.filter(function(b){return b.empresa==emp}),tot=0,tv=0;
@@ -2063,10 +2090,9 @@ var _rrTab=render;render=function(){document.body.setAttribute("data-aba",ABA||"
     _vCotAgrupado();
     var duv48 = (D && D.duvidas_escalonadas_48h) || [];
     var m = document.getElementById("main");
-    if(duv48.length && m && !m.querySelector(".o3-duv-banner")){
+    if(false && duv48.length && m && !m.querySelector(".o3-duv-banner")){
       var hd = m.querySelector(".tabhd") || m.querySelector(".frase");
-      var b = '<div class="o3-duv-banner"><div><b>' + duv48.length + ' dúvida(s) entre bots abertas há &gt;48h</b> (sinalizadas para escalonamento · sem auto-fechamento)</div>'
-        + '<button type="button" class="b" onclick="o3AbrirDuvidas48h()">Ver dúvidas &gt;48h</button></div>';
+      var b = "";
       if(hd) hd.insertAdjacentHTML("afterend", b); else m.insertAdjacentHTML("afterbegin", b);
     }
   };
